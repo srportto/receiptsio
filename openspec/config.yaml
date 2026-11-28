@@ -17,6 +17,7 @@ rules:
     - "Aplicacao nova: declare nome e variante de `criar-aplicacao-java`; diga o que fica fora do escopo."
   specs:
     - "Contrato HTTP segue `api-rest-design` (Problem Details, 413/429/503, Idempotency-Key)."
+    - "Propriedades JSON de requisicao e resposta sempre em camelCase; snake_case do banco e convertido no adaptador e nunca aparece no contrato."
     - "Autenticacao, autorizacao e abuso de recursos seguem `seguranca-aplicacao-java`."
   design:
     - "Decisoes de sistema seguem `design-system-architecture`: capacidade, consistencia e ADR com alternativas."

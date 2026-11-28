@@ -1,0 +1,20 @@
+meta {
+  name: Consultar template estrutural (200 + ETag)
+  type: http
+  seq: 11
+}
+
+get {
+  url: {{baseUrl}}/templates-estruturais/{{idTemplateEstrutural}}
+  body: none
+  auth: none
+}
+
+tests {
+  test("200 em RASCUNHO, campos em ordem, ETag da última escrita", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.situacao).to.equal("RASCUNHO");
+    expect(res.body.campos.map(c => c.ordem)).to.eql([1, 2, 3]);
+    expect(res.headers["etag"]).to.equal(bru.getVar("etagTemplateEstrutural"));
+  });
+}

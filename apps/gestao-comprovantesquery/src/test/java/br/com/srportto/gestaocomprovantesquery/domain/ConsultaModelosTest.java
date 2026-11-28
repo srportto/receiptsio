@@ -65,7 +65,7 @@ class ConsultaModelosTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"comppix", "COMPPIX_LONGO", "COMP-PIX", "COMP PIX"})
+    @ValueSource(strings = {"comppix", "COMPPIX_LONGO", "COMP-PIX", "COMP PIX", " COMPPIX ", "COMPPIX "})
     @DisplayName("idModelo fora de ^[A-Z0-9_]{1,10}$ é rejeitado")
     void idModeloInvalido(String id) {
         var erro = assertThrows(ParametrosInvalidosException.class,
@@ -74,7 +74,7 @@ class ConsultaModelosTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"0", "1000", "-1", "abc", "1.5"})
+    @ValueSource(strings = {"0", "1000", "-1", "abc", "1.5", "+5", " 5 ", "5 "})
     @DisplayName("versao fora de 1 a 999 ou não inteira é rejeitada")
     void versaoInvalida(String versao) {
         var erro = assertThrows(ParametrosInvalidosException.class,
@@ -83,7 +83,7 @@ class ConsultaModelosTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"0", "-3", "x", "99999999999999999999"})
+    @ValueSource(strings = {"0", "-3", "x", "99999999999999999999", "+2", " 2"})
     @DisplayName("page menor que 1 ou não inteiro é rejeitado")
     void pageInvalida(String page) {
         var erro = assertThrows(ParametrosInvalidosException.class,
@@ -92,7 +92,7 @@ class ConsultaModelosTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"0", "101", "500", "-1", "x"})
+    @ValueSource(strings = {"0", "101", "500", "-1", "x", "+10", "10 "})
     @DisplayName("size fora de 1 a 100 é rejeitado")
     void sizeInvalido(String size) {
         var erro = assertThrows(ParametrosInvalidosException.class,
@@ -116,5 +116,15 @@ class ConsultaModelosTest {
         assertEquals(999, consulta.versao());
         assertEquals(0, consulta.pagina().offset());
         assertEquals(1, ConsultaModelos.de(null, "0123456789", "1", "1", "1").versao());
+    }
+
+    @Test
+    @DisplayName("Só dígitos ASCII: zeros à esquerda valem (007 = 7) e idModelo só de dígitos cumpre o pattern")
+    void zerosAEsquerda() {
+        var consulta = ConsultaModelos.de(null, "007", "007", "01", "020");
+        assertEquals("007", consulta.idModelo());
+        assertEquals(7, consulta.versao());
+        assertEquals(1, consulta.pagina().page());
+        assertEquals(20, consulta.pagina().size());
     }
 }

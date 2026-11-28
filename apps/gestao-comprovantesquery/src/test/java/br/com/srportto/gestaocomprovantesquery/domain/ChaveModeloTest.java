@@ -29,6 +29,21 @@ class ChaveModeloTest {
     }
 
     @Test
+    @DisplayName("Sem strip: idModelo com espaço e versão com sinal são inválidos")
+    void semNormalizacao() {
+        var erro = assertThrows(ParametrosInvalidosException.class, () -> ChaveModelo.de(" COMPPIX ", "+5"));
+        assertEquals(List.of("idModelo", "versao"), erro.erros().stream().map(ErroParametro::parametro).toList());
+    }
+
+    @Test
+    @DisplayName("idModelo só de dígitos cumpre o pattern e versão com zeros à esquerda vale o número")
+    void digitos() {
+        var chave = ChaveModelo.de("007", "007");
+        assertEquals("007", chave.idModelo());
+        assertEquals(7, chave.versao());
+    }
+
+    @Test
     @DisplayName("Ausente ou em branco é inválido (no path são obrigatórios)")
     void ausentes() {
         var erro = assertThrows(ParametrosInvalidosException.class, () -> ChaveModelo.de(null, " "));

@@ -3,9 +3,7 @@
 ## Purpose
 
 Especifica a infraestrutura local em Docker do PostgreSQL 18, incluindo extensões, inicialização sem erros, nomes isolados de outros projetos e verificação automatizada das regras do catálogo.
-
 ## Requirements
-
 ### Requirement: Subida limpa com volume vazio
 O ambiente SHALL subir com `docker compose --env-file ../../../.env -f postgres-db-v18.yml up -d` a partir de volume vazio, aplicando todas as migrations sem erro, e o container MUST ficar `healthy`.
 
@@ -42,7 +40,7 @@ O banco SHALL ter as extensões `pg_cron`, `pg_partman` e `vector` criadas, e `s
 - **THEN** as três extensões aparecem e as duas bibliotecas estão carregadas
 
 ### Requirement: Roles de privilégio mínimo
-O banco SHALL ter um role de leitura do catálogo (somente `SELECT` no schema do catálogo, incluindo views) e um role de escrita (`SELECT/INSERT/DELETE` e `UPDATE` coluna a coluna, sem DDL), ambos com `LOGIN` e senha definida na inicialização a partir das variáveis de ambiente do container, sem `psql -v` informado manualmente. O role de escrita MUST NOT ter `UPDATE` em `data_hora_criacao` de nenhuma tabela do catálogo.
+O banco SHALL ter um role de leitura do catálogo (somente `SELECT` no schema do catálogo, incluindo views) e um role de escrita (`SELECT/INSERT/DELETE` e `UPDATE` coluna a coluna, sem DDL), ambos com `LOGIN` e senha definida na inicialização a partir das variáveis de ambiente do container, sem `psql -v` informado manualmente. O role de escrita MUST NOT ter `UPDATE` em `data_hora_criacao` de nenhuma tabela do catálogo. Enquanto não houver a feature de publicação, o role de escrita MUST NOT ter `UPDATE` na coluna `situacao` dos templates. O role de escrita SHALL ter acesso à tabela de chaves de idempotência; o role de leitura MUST NOT ter acesso a ela.
 
 #### Scenario: Leitura tenta escrever
 - **WHEN** o role de leitura executa `INSERT` em `campo`
@@ -56,9 +54,17 @@ O banco SHALL ter um role de leitura do catálogo (somente `SELECT` no schema do
 - **WHEN** o role de escrita executa `UPDATE ... SET data_hora_criacao = now()` em qualquer tabela do catálogo
 - **THEN** o comando é rejeitado com `permission denied`
 
+#### Scenario: Escrita tenta publicar template
+- **WHEN** o role de escrita executa `UPDATE catalogo.template_estrutural SET situacao = 'PUBLICADO'`
+- **THEN** o comando é rejeitado com `permission denied`
+
 #### Scenario: Leitura consulta a view de modelo completo
 - **WHEN** o role de leitura consulta `catalogo.vw_modelo_completo`
 - **THEN** a consulta é aceita
+
+#### Scenario: Leitura tenta ler chaves de idempotência
+- **WHEN** o role de leitura consulta a tabela de chaves de idempotência
+- **THEN** o comando é rejeitado com `permission denied`
 
 ### Requirement: Verificação automatizada das regras do catálogo
 O ambiente SHALL incluir um script de verificação executável via `psql` que exercita cada cenário de `catalogo-modelos-comprovante` (exceto os de concorrência, cobertos por `verificar-concorrencia.sh`) em transação revertida e imprime o resultado por cenário. Cada cenário de rejeição MUST conferir o SQLSTATE exato esperado; um erro com outro SQLSTATE MUST ser reportado como falha, com o SQLSTATE e a mensagem obtidos. Os cenários MUST usar dados próprios que não colidam com o seed. O script MUST terminar com código de saída diferente de zero se algum cenário falhar.
@@ -99,12 +105,18 @@ A inicialização SHALL carregar um seed que permite inspecionar o catálogo man
 - `COMPTED` v1 `ATIVO` com indexadores nas posições 1 a 5;
 - `COMPBOL` v1 `ATIVO` só com indexador 1 e v2 `RASCUNHO` sem indexador 1;
 - campos compartilhados entre modelos;
-- associações com e sem `descricao_campo_template`.
+- associações com e sem `descricao_campo_template`;
+- templates dos modelos publicados em `PUBLICADO` e templates dos rascunhos em `RASCUNHO`.
 
 #### Scenario: Conferir o seed
 - **WHEN** se consulta `catalogo.modelo` após a subida
 - **THEN** aparecem as seis versões com as situações acima e exatamente uma versão `ATIVO` por `id_modelo`
 
+#### Scenario: Situação dos templates do seed
+- **WHEN** se consultam os templates após a subida
+- **THEN** os templates de `COMPPIX` v1 e v2, `COMPTED` v1 e `COMPBOL` v1 estão `PUBLICADO`, e os de `COMPPIX` v3 e `COMPBOL` v2 estão `RASCUNHO`
+
 #### Scenario: Publicar o rascunho sem indexador 1
 - **WHEN** se altera `(COMPBOL, 2)` para `ATIVO`
 - **THEN** a alteração é rejeitada com mensagem que identifica o template
+

@@ -7,7 +7,11 @@ import java.util.regex.Pattern;
 /** Converte parâmetros em texto para tipos válidos, acumulando todos os erros em vez de parar no primeiro. */
 final class Validacao {
 
-    private static final Pattern ID_MODELO = Pattern.compile("[A-Z0-9_]{1,10}");
+    /** Mesmo pattern do contrato (IdModelo); o valor é usado como veio, sem strip. */
+    private static final Pattern ID_MODELO = Pattern.compile("^[A-Z0-9_]{1,10}$");
+
+    /** Só dígitos ASCII: recusa sinal ("+5"), espaço e dígitos de outros alfabetos que o parseInt aceitaria. */
+    private static final Pattern INTEIRO = Pattern.compile("^[0-9]+$");
 
     private final List<ErroParametro> erros = new ArrayList<>();
 
@@ -35,11 +39,11 @@ final class Validacao {
             }
             return null;
         }
-        if (!ID_MODELO.matcher(valor.strip()).matches()) {
+        if (!ID_MODELO.matcher(valor).matches()) {
             erros.add(new ErroParametro("idModelo", "deve ter de 1 a 10 caracteres entre A-Z, 0-9 e _"));
             return null;
         }
-        return valor.strip();
+        return valor;
     }
 
     Integer versao(String valor, boolean obrigatorio) {
@@ -66,16 +70,21 @@ final class Validacao {
         if (ausente(valor)) {
             return padrao;
         }
-        try {
-            int numero = Integer.parseInt(valor.strip());
-            if (numero >= minimo && numero <= maximo) {
-                return numero;
-            }
-        } catch (NumberFormatException e) {
-            // não é inteiro (ou estoura int): cai no registro do erro logo abaixo
+        if (INTEIRO.matcher(valor).matches() && dentroDaFaixa(valor, minimo, maximo)) {
+            return Integer.parseInt(valor);
         }
         erros.add(new ErroParametro(parametro, mensagem));
         return padrao;
+    }
+
+    /** Valor já validado como só dígitos; o que estoura int fica fora da faixa. */
+    private static boolean dentroDaFaixa(String digitos, int minimo, int maximo) {
+        try {
+            int numero = Integer.parseInt(digitos);
+            return numero >= minimo && numero <= maximo;
+        } catch (NumberFormatException e) {
+            return false;
+        }
     }
 
     List<ErroParametro> erros() {

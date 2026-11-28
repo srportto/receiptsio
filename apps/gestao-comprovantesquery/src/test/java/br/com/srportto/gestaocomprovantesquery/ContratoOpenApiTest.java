@@ -69,6 +69,30 @@ class ContratoOpenApiTest {
     }
 
     @Test
+    @DisplayName("format é verificado: date-time inválido e uuid inválido são rejeitados")
+    void formatoVerificado() {
+        var dataInvalida = RESUMO.replace("2026-11-22T15:00:00-03:00", "22/11/2026 15:00");
+        var erros = ContratoOpenApi.validar("PaginaModelos", pagina(dataInvalida));
+        assertTrue(erros.stream().anyMatch(e -> e.contains("date-time")), erros.toString());
+
+        var template = "{\"idTemplate\":\"%s\",\"nome\":\"x\",\"situacao\":\"RASCUNHO\",\"campos\":[]}";
+        assertEquals(List.of(), ContratoOpenApi.validar("TemplateVariavel",
+                template.formatted("0190a1b2-0000-7000-8000-000000000002")));
+        assertFalse(ContratoOpenApi.validar("TemplateVariavel", template.formatted("nao-e-uuid")).isEmpty());
+    }
+
+    @Test
+    @DisplayName("Template nulo é aceito (rascunho sem partes); presente exige situacao do domínio")
+    void templateNuloOuComSituacao() {
+        assertEquals(List.of(), ContratoOpenApi.validar("TemplateEstrutural", "null"));
+        assertEquals(List.of(), ContratoOpenApi.validar("TemplateVariavel", "null"));
+        var semSituacao = "{\"idTemplate\":\"0190a1b2-0000-7000-8000-000000000002\",\"nome\":\"x\",\"campos\":[]}";
+        assertFalse(ContratoOpenApi.validar("TemplateVariavel", semSituacao).isEmpty());
+        var situacaoInvalida = semSituacao.replace("\"campos\"", "\"situacao\":\"ATIVO\",\"campos\"");
+        assertFalse(ContratoOpenApi.validar("TemplateVariavel", situacaoInvalida).isEmpty());
+    }
+
+    @Test
     @DisplayName("ProblemDetails com errors[] cumpre o contrato; sem status é rejeitado")
     void problemDetails() {
         var valido = "{\"type\":\"about:blank\",\"title\":\"Requisição inválida\",\"status\":400,"

@@ -1,0 +1,39 @@
+meta {
+  name: Criar campo (201)
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/campos
+  body: json
+  auth: none
+}
+
+headers {
+  Idempotency-Key: {{chaveCampo}}
+}
+
+body:json {
+  {
+    "nomeCampo": "{{nomeCampoNovo}}",
+    "tipoDado": "TEXTO",
+    "descricaoBase": "Código de autenticação do comprovante"
+  }
+}
+
+script:post-response {
+  bru.setVar("idCampoNovo", res.body.idCampo);
+}
+
+tests {
+  test("201 com Location e idCampo", function () {
+    expect(res.status).to.equal(201);
+    expect(res.headers["location"]).to.equal("/campos/" + res.body.idCampo);
+    expect(res.body.tipoDado).to.equal("TEXTO");
+  });
+}
+
+docs {
+  Campo novo, com Idempotency-Key própria desta execução.
+}

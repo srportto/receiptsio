@@ -1,0 +1,29 @@
+meta {
+  name: Idempotency-Key reutilizada com outro corpo (422)
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/campos
+  body: json
+  auth: none
+}
+
+headers {
+  Idempotency-Key: {{chaveCampo}}
+}
+
+body:json {
+  {
+    "nomeCampo": "{{nomeCampoNovo}}_outro",
+    "tipoDado": "TEXTO"
+  }
+}
+
+tests {
+  test("422 Problem Details", function () {
+    expect(res.status).to.equal(422);
+    expect(res.headers["content-type"]).to.contain("application/problem+json");
+  });
+}

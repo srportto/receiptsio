@@ -9,6 +9,7 @@ import br.com.srportto.gestaocomprovantesquery.domain.model.ChaveModelo;
 import br.com.srportto.gestaocomprovantesquery.domain.model.ConsultaModelos;
 import br.com.srportto.gestaocomprovantesquery.domain.model.ModeloResumo;
 import br.com.srportto.gestaocomprovantesquery.domain.model.Situacao;
+import br.com.srportto.gestaocomprovantesquery.domain.model.SituacaoTemplate;
 import br.com.srportto.gestaocomprovantesquery.domain.port.out.CatalogoModelos;
 import java.sql.SQLException;
 import java.util.List;
@@ -137,6 +138,8 @@ class CatalogoModelosJdbcTest {
         assertEquals(ordens.stream().sorted().toList(), ordens);
         assertEquals("Estrutura TED v1", detalhe.templateEstrutural().nome());
         assertEquals("Variáveis TED v1", detalhe.templateVariavel().nome());
+        assertEquals(SituacaoTemplate.PUBLICADO, detalhe.templateEstrutural().situacao());
+        assertEquals(SituacaoTemplate.PUBLICADO, detalhe.templateVariavel().situacao());
     }
 
     @Test
@@ -144,6 +147,8 @@ class CatalogoModelosJdbcTest {
     void detalheRascunhoSemIndexadorUm() {
         var detalhe = catalogo.buscar(ChaveModelo.de("COMPBOL", "2")).orElseThrow();
         assertEquals(Situacao.RASCUNHO, detalhe.situacao());
+        assertEquals(SituacaoTemplate.RASCUNHO, detalhe.templateEstrutural().situacao());
+        assertEquals(SituacaoTemplate.RASCUNHO, detalhe.templateVariavel().situacao());
         assertTrue(detalhe.templateEstrutural().campos().stream()
                 .noneMatch(c -> Integer.valueOf(1).equals(c.posicaoIndexador())));
     }

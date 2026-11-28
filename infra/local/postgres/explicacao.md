@@ -1,6 +1,6 @@
 # Catálogo de Modelos de Comprovante — Explicação da Modelagem e Aderência ao `docs/`
 
-> Atualizado em 2026-11-22, depois da change `corrigir-catalogo-modelos-comprovante`. Diagramas em Mermaid (skill `gerar-diagramas`).
+> Atualizado em 2026-11-22, depois da change `corrigir-catalogo-modelos-comprovante`, e em 2026-11-28 com a v1.0.08 (change `gestao-comprovantescommand`, seção 11). Diagramas em Mermaid (skill `gerar-diagramas`).
 >
 > **Fontes**
 >
@@ -8,8 +8,8 @@
 > |---|---|
 > | Proposta (requisito de negócio) | `docs/modelagem-dados-para-modelo-de-comprovante.txt` |
 > | Proposta (cardinalidade) | `docs/cardinalidade-modelo-comprovante.png` |
-> | Implementação | `infra/local/postgres/migrations/v1.0.00` … `v1.0.07` |
-> | Prova automatizada | `verificar-catalogo.sql` (75 cenários) e `verificar-concorrencia.sh` |
+> | Implementação | `infra/local/postgres/migrations/v1.0.00` … `v1.0.08` |
+> | Prova automatizada | `verificar-catalogo.sql` (98 cenários) e `verificar-concorrencia.sh` |
 > | Decisões | `openspec/changes/corrigir-catalogo-modelos-comprovante/design.md` (D1–D10) e `openspec/specs/` |
 
 ---
@@ -122,11 +122,12 @@ Além das tabelas, a view `catalogo.vw_modelo_completo` entrega, por `(id_modelo
 | Tabela | O que representa | Pontos de desenho |
 |---|---|---|
 | `campo` | Dicionário de campos reutilizáveis (ex.: `valor` DECIMAL). | Único por `lower(nome)+tipo`; `tipo_dado` por CHECK. |
-| `template_estrutural` | Estrutura fixa do comprovante, com as chaves de busca. | PK UUIDv7 nativo do PG 18. |
+| `template_estrutural` | Estrutura fixa do comprovante, com as chaves de busca. | PK UUIDv7 nativo do PG 18; `situacao` `RASCUNHO`/`PUBLICADO` (v1.0.08). |
 | `template_estrutural_campo` | Campos do estrutural: `ordem`, `posicao_indexador` (1–5), obrigatoriedade e descrição no template. | CHECK: indexador não aceita nulo. |
-| `template_variavel` | Campos complementares que variam por comprovante. | Sem indexador por construção. |
+| `template_variavel` | Campos complementares que variam por comprovante. | Sem indexador por construção; `situacao` `RASCUNHO`/`PUBLICADO` (v1.0.08). |
 | `template_variavel_campo` | Campos do variável: `ordem`, obrigatoriedade e descrição no template. | — |
-| `modelo` | Uma **versão** de um tipo de comprovante: 1 estrutural + 1 variável. | PK `(id_modelo, versao)`; índice parcial garante no máximo 1 `ATIVO` por `id_modelo`. |
+| `modelo` | Uma **versão** de um tipo de comprovante: 1 estrutural + 1 variável. | PK `(id_modelo, versao)`; índice parcial garante no máximo 1 `ATIVO` por `id_modelo`; em `RASCUNHO` os templates podem faltar (v1.0.08). |
+| `chave_idempotencia` | Chaves dos `POST` idempotentes da aplicação de escrita (v1.0.08). | PK `(rota, chave)`; sem acesso para a leitura. |
 
 ### 3.3 Ciclo de vida do modelo
 
@@ -155,9 +156,11 @@ stateDiagram-v2
 | Campo único por nome (sem caixa) + tipo | índice único `uk_campo_nome_tipo (lower(nome_campo), tipo_dado)` | v1.0.01 |
 | Tipo de dado em domínio fechado | `CHECK` | v1.0.01 |
 | Campo em uso não é excluído | FK `ON DELETE RESTRICT` | v1.0.02/03 |
-| Campo uma vez por template; ordem única | PK composta + `UNIQUE (template, ordem)` | v1.0.02/03 |
-| Indexador 1–5, único, não aceita nulo | `CHECK` + `UNIQUE (template, posicao_indexador)` | v1.0.02 |
-| Modelo = 1 estrutural + 1 variável | FKs `NOT NULL` | v1.0.04 |
+| Campo uma vez por template; ordem única | PK composta (imediata) + `UNIQUE (template, ordem)` **deferida** | v1.0.02/03, v1.0.08 |
+| Indexador 1–5, único, não aceita nulo | `CHECK` + `UNIQUE (template, posicao_indexador)` **deferida** | v1.0.02, v1.0.08 |
+| Modelo publicado = 1 estrutural + 1 variável; rascunho pode não ter | FKs anuláveis + `CHECK ck_modelo_publicado_com_templates` | v1.0.04, v1.0.08 |
+| Situação do template em `RASCUNHO`/`PUBLICADO` | `CHECK`; a regra de edição fica na aplicação | v1.0.08 |
+| Leitura sem acesso às chaves de idempotência | `REVOKE ALL` | v1.0.08 |
 | Código ASCII ≤ 10; versão 1..999 | `CHECK` (regex e faixa) | v1.0.04 |
 | No máximo 1 versão ativa | índice único parcial `uk_modelo_ativo` | v1.0.04 |
 | Transições, publicação com indexador 1, chave e templates imutáveis | triggers em `modelo` | v1.0.05 |
@@ -387,3 +390,35 @@ Tudo executado em 2026-11-22 contra `postgres18-receiptsio`, subido por `docker 
 | `descricao_base` de campo em uso pode mudar sem nova versão do modelo (hoje pode) | confirmar com o dono do produto | dono do produto |
 | A administração oferecerá "copiar template" para evoluir versões | desenho da aplicação | time do catálogo |
 | Extensões `pg_cron`, `pg_partman` e `vector` ainda sem consumidor | revisitar com o desenho do NoSQL/expurgo | arquitetura |
+
+---
+
+## 11. v1.0.08: escrita pela aplicação (change `gestao-comprovantescommand`)
+
+Evolução mínima para a aplicação de escrita montar modelos em rascunho, **sem trigger novo** (diretriz: regra nova vai para a
+aplicação; CHECK/UNIQUE/FK são aceitos). Decisões em `openspec/changes/gestao-comprovantescommand/design.md` (D3, D4, D6).
+
+- **Situação do template.** `situacao` `RASCUNHO` (padrão) ou `PUBLICADO`, com `CHECK`. "Editável" deixa de ser inferido por
+  `EXISTS modelo publicado` e passa a ser explícito. A aplicação rejeita a edição de template `PUBLICADO` (409). Se a situação
+  estiver defasada (publicação feita por SQL), o trigger da v1.0.05 ainda rejeita com `23514`. A role de escrita não tem
+  `UPDATE (situacao)`. A feature de publicação deverá marcar os templates `PUBLICADO` **antes** de mudar o modelo para `ATIVO`,
+  na mesma transação, porque depois disso o trigger de imutabilidade bloquearia o UPDATE.
+- **Backfill.** Os templates referenciados por modelo `ATIVO`/`INATIVO` viraram `PUBLICADO` (no seed: 4 estruturais e 4 variáveis;
+  os 2 de cada tipo usados pelos rascunhos ficaram `RASCUNHO`). Como `fn_template_*_imutavel` rejeitaria esse UPDATE, só os dois
+  triggers `trg_template_*_imutavel` foram desabilitados e reabilitados, dentro da mesma transação (o `ALTER TABLE` mantém a tabela
+  travada até o COMMIT). Prova: `pg_trigger` com `tgenabled = 'O'` nos 7 triggers depois da subida.
+- **Rascunho sem partes.** As FKs de template passam a aceitar nulo. `ck_modelo_publicado_com_templates` exige as duas em
+  `ATIVO`/`INATIVO`. A cardinalidade não muda.
+- **Unicidade deferida.** As `UNIQUE` de `ordem` (nas duas associações) e de `posicao_indexador` viraram constraints nomeadas
+  `DEFERRABLE INITIALLY DEFERRED`. Assim, trocar ordens ou reaproveitar uma ordem passa numa transação (o Hibernate faz INSERT antes
+  de UPDATE/DELETE). Custo: a violação só aparece no `COMMIT`. A aplicação valida a lista antes e desembrulha o `23505`.
+- **View.** `vw_modelo_completo` usa `LEFT JOIN`: um rascunho sem templates aparece com colunas nulas e listas `[]`. As colunas
+  `situacao_template_estrutural` e `situacao_template_variavel` ficam **no fim** (o `CREATE OR REPLACE` preserva as colunas e os
+  grants). A app query continuou verde (135 testes).
+- **Idempotência.** `chave_idempotencia (rota, chave)` guarda o hash do corpo e a resposta para o replay. O `UPDATE` da escrita vale
+  só em `status_http`, `location` e `corpo_resposta`. Há índice em `data_hora_criacao` para o expurgo de 24 h feito pela aplicação.
+- **Volume existente.** O init só roda com volume vazio: para aplicar a v1.0.08 é preciso `down -v` + `up`.
+
+Evidência (2026-11-28): o `verificar-catalogo.sql` rodado contra o banco sem a v1.0.08 (RED) saiu com código 3 e 24 FALHA, todas
+nos cenários novos ou ajustados. Depois de `down -v` + `up`, as migrations rodaram sem erro, o `verificar-catalogo.sql` deu
+**98 OK** com saída 0 e o `verificar-concorrencia.sh` saiu com 0.

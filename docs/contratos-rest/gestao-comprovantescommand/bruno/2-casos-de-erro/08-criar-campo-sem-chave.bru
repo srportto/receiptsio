@@ -1,0 +1,25 @@
+meta {
+  name: Criar campo sem Idempotency-Key (400)
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{baseUrl}}/campos
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "nomeCampo": "sem_chave",
+    "tipoDado": "TEXTO"
+  }
+}
+
+tests {
+  test("400 apontando o header", function () {
+    expect(res.status).to.equal(400);
+    expect(res.body.errors.map(e => e.parametro)).to.include("Idempotency-Key");
+  });
+}

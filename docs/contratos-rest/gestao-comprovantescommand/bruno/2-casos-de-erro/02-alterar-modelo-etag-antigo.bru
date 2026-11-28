@@ -1,0 +1,33 @@
+meta {
+  name: Alterar modelo com ETag desatualizado (412)
+  type: http
+  seq: 2
+}
+
+patch {
+  url: {{baseUrl}}/modelos/{{idModeloNovo}}/versoes/1
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/merge-patch+json
+  If-Match: {{etagModeloAnterior}}
+}
+
+body:json {
+  {
+    "descricao": "Alteração sobre versão que já mudou"
+  }
+}
+
+tests {
+  test("412 Problem Details", function () {
+    expect(res.status).to.equal(412);
+    expect(res.headers["content-type"]).to.contain("application/problem+json");
+  });
+}
+
+docs {
+  Usa o ETag anterior ao PATCH da montagem (outro cliente "já alterou").
+}

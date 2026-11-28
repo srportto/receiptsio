@@ -1,0 +1,33 @@
+meta {
+  name: Renomear template publicado (409)
+  type: http
+  seq: 5
+}
+
+patch {
+  url: {{baseUrl}}/templates-estruturais/{{idTemplatePublicado}}
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/merge-patch+json
+  If-Match: {{etagTemplatePublicado}}
+}
+
+body:json {
+  {
+    "nome": "Estrutura TED v1 (tentativa)"
+  }
+}
+
+tests {
+  test("409 Problem Details", function () {
+    expect(res.status).to.equal(409);
+    expect(res.headers["content-type"]).to.contain("application/problem+json");
+  });
+}
+
+docs {
+  If-Match correto: o 409 vem da situação PUBLICADO, não da concorrência.
+}

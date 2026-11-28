@@ -1,0 +1,9 @@
+{
+  "version": "1",
+  "name": "gestao-comprovantescommand",
+  "type": "collection",
+  "ignore": [
+    "node_modules",
+    ".git"
+  ]
+}

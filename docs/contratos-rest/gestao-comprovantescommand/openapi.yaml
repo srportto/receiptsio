@@ -1,0 +1,1110 @@
+openapi: 3.1.0
+info:
+  title: gestao-comprovantescommand
+  version: 1.0.0
+  description: |
+    API REST de **escrita** do catálogo de modelos de comprovante (schema `catalogo` do PostgreSQL).
+    Atende a tela web de administração na montagem de modelos em rascunho: campos, templates
+    (estrutural e variável), associações campo-template e o próprio modelo.
+
+    Este arquivo é a **fonte da verdade do contrato**. A aplicação não carrega anotações OpenAPI:
+    ela implementa este contrato, e os testes de contrato o validam.
+
+    Regras transversais:
+    - **Criação idempotente:** todo `POST` exige `Idempotency-Key`. Mesma chave + mesmo corpo na mesma rota
+      devolve a resposta original (status, `Location`, `ETag` e corpo) por pelo menos 24 h; mesma chave com
+      corpo diferente responde 422; sem a chave, 400.
+    - **Concorrência otimista:** toda alteração (`PATCH`, `PUT …/campos`) exige `If-Match` com o `ETag` atual.
+      Sem o header, 428; com `ETag` desatualizado, 412. O `ETag` é forte e vale `"<dataVersion>"` do recurso.
+    - **Somente rascunho:** modelo `ATIVO`/`INATIVO` e template `PUBLICADO` são imutáveis (409). Nenhuma rota
+      altera `situacao`; enviá-la no corpo é propriedade desconhecida (400).
+    - **Entrada estrita:** propriedade desconhecida no corpo é rejeitada (400). Todos os erros de formato da
+      requisição vêm juntos em `errors[]`. Corpo acima de 64 KB responde 413.
+    - **Sobrecarga e banco:** banco indisponível, pool esgotado, tempo de consulta/lock excedido, deadlock ou
+      falha de serialização respondem 503 com `Retry-After`. A aplicação não repete internamente: o cliente
+      repete com a mesma `Idempotency-Key` ou o mesmo `If-Match`.
+
+    Fora de escopo: publicar modelo, alterar template variável ou campo, excluir recursos, listagens
+    (cabem à `gestao-comprovantesquery`), autenticação, autorização e CORS (camada web/gateway).
+
+    Erros seguem a RFC 9457 (`application/problem+json`).
+servers:
+  - url: http://localhost:9081
+    description: Execução local
+tags:
+  - name: Campos
+    description: Campos reutilizáveis entre templates
+  - name: Templates estruturais
+    description: Templates com os campos obrigatórios e indexadores do comprovante
+  - name: Templates variáveis
+    description: Templates com os campos opcionais do comprovante
+  - name: Modelos
+    description: Modelos de comprovante (versão de negócio que referencia os dois templates)
+
+paths:
+  /campos:
+    post:
+      tags: [Campos]
+      operationId: criarCampo
+      summary: Cria um campo
+      description: |
+        A combinação de `nomeCampo` (sem distinguir maiúsculas) e `tipoDado` é única: repetir responde 409.
+        O mesmo nome com outro tipo é aceito.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CampoCriacao' }
+            examples:
+              codigo-autenticacao:
+                summary: Campo novo
+                value: { nomeCampo: codigo_autenticacao, tipoDado: TEXTO, descricaoBase: Código de autenticação do comprovante }
+              sem-descricao:
+                summary: Mesmo nome de um campo do seed, outro tipo (aceito)
+                value: { nomeCampo: valor, tipoDado: TEXTO }
+      responses:
+        '201':
+          description: Campo criado (ou resposta original repetida para a mesma `Idempotency-Key` e o mesmo corpo).
+          headers:
+            Location: { $ref: '#/components/headers/Location' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Campo' }
+              example:
+                idCampo: 30
+                nomeCampo: codigo_autenticacao
+                tipoDado: TEXTO
+                descricaoBase: Código de autenticação do comprovante
+                dataHoraCriacao: '2026-11-28T10:00:00-03:00'
+                dataHoraAtualizacao: '2026-11-28T10:00:00-03:00'
+        '400': { $ref: '#/components/responses/RequisicaoInvalida' }
+        '409':
+          description: |
+            Já existe campo com o mesmo nome (sem distinguir maiúsculas) e tipo, ou a mesma `Idempotency-Key`
+            está em processamento por outra requisição.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+              example:
+                type: about:blank
+                title: Campo já existe
+                status: 409
+                detail: Já existe o campo valor do tipo DECIMAL.
+        '413': { $ref: '#/components/responses/CorpoGrandeDemais' }
+        '415': { $ref: '#/components/responses/TipoDeMidiaNaoSuportado' }
+        '422': { $ref: '#/components/responses/ChaveIdempotenciaReutilizada' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+        '503': { $ref: '#/components/responses/Indisponivel' }
+
+  /campos/{idCampo}:
+    get:
+      tags: [Campos]
+      operationId: consultarCampo
+      summary: Consulta um campo
+      parameters:
+        - $ref: '#/components/parameters/IdCampoPath'
+      responses:
+        '200':
+          description: Campo encontrado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Campo' }
+              example:
+                idCampo: 3
+                nomeCampo: valor
+                tipoDado: DECIMAL
+                descricaoBase: Valor da transação em R$ (formato 10.2)
+                dataHoraCriacao: '2026-11-22T15:00:00-03:00'
+                dataHoraAtualizacao: '2026-11-22T15:00:00-03:00'
+        '400': { $ref: '#/components/responses/RequisicaoInvalida' }
+        '404':
+          description: Não existe campo com o `idCampo` informado.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+              example: { type: about:blank, title: Campo não encontrado, status: 404, detail: Não existe o campo 9999. }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+        '503': { $ref: '#/components/responses/Indisponivel' }
+
+  /templates-estruturais:
+    post:
+      tags: [Templates estruturais]
+      operationId: criarTemplateEstrutural
+      summary: Cria um template estrutural em rascunho, sem campos
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TemplateCriacao' }
+            example: { nome: Estrutura DOC v1, descricao: Campos obrigatórios do comprovante de DOC }
+      responses:
+        '201':
+          description: Template criado em `RASCUNHO` com `campos` vazio (ou resposta original repetida).
+          headers:
+            Location: { $ref: '#/components/headers/Location' }
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TemplateEstrutural' }
+              example:
+                idTemplate: 019ac9a0-7b1e-7c3d-9f00-0000000000a1
+                nome: Estrutura DOC v1
+                descricao: Campos obrigatórios do comprovante de DOC
+                situacao: RASCUNHO
+                dataHoraCriacao: '2026-11-28T10:01:00-03:00'
+                dataHoraAtualizacao: '2026-11-28T10:01:00-03:00'
+                campos: []
+        '400': { $ref: '#/components/responses/RequisicaoInvalida' }
+        '409': { $ref: '#/components/responses/ChaveIdempotenciaEmUso' }
+        '413': { $ref: '#/components/responses/CorpoGrandeDemais' }
+        '415': { $ref: '#/components/responses/TipoDeMidiaNaoSuportado' }
+        '422': { $ref: '#/components/responses/ChaveIdempotenciaReutilizada' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+        '503': { $ref: '#/components/responses/Indisponivel' }
+
+  /templates-estruturais/{idTemplate}:
+    get:
+      tags: [Templates estruturais]
+      operationId: consultarTemplateEstrutural
+      summary: Consulta um template estrutural com seus campos
+      description: Inclui `situacao` e as associações em `ordem` crescente.
+      parameters:
+        - $ref: '#/components/parameters/IdTemplatePath'
+      responses:
+        '200':
+          description: Template encontrado.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TemplateEstrutural' }
+              examples:
+                comppix-v3:
+                  $ref: '#/components/examples/TemplateEstruturalComppixV3'
+        '400': { $ref: '#/components/responses/RequisicaoInvalida' }
+        '404': { $ref: '#/components/responses/TemplateNaoEncontrado' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+        '503': { $ref: '#/components/responses/Indisponivel' }
+    patch:
+      tags: [Templates estruturais]
+      operationId: alterarTemplateEstrutural
+      summary: Altera nome e descrição de um template estrutural em rascunho (JSON Merge Patch)
+      description: |
+        Propriedade ausente = inalterada; `descricao: null` limpa a descrição; `nome` não aceita nulo.
+        Template `PUBLICADO` responde 409 (crie outro template). Se a situação estiver defasada e o banco
+        rejeitar a alteração por modelo publicado, a resposta é a mesma 409.
+      parameters:
+        - $ref: '#/components/parameters/IdTemplatePath'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: { $ref: '#/components/schemas/TemplateAlteracao' }
+            example: { nome: Estrutura PIX v3 (revisada) }
+      responses:
+        '200':
+          description: Template alterado, com novo `ETag` e `dataHoraAtualizacao` renovada.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TemplateEstrutural' }
+        '400': { $ref: '#/components/responses/RequisicaoInvalida' }
+        '404': { $ref: '#/components/responses/TemplateNaoEncontrado' }
+        '409': { $ref: '#/components/responses/TemplatePublicado' }
+        '412': { $ref: '#/components/responses/VersaoDesatualizada' }
+        '413': { $ref: '#/components/responses/CorpoGrandeDemais' }
+        '415': { $ref: '#/components/responses/TipoDeMidiaNaoSuportado' }
+        '428': { $ref: '#/components/responses/IfMatchAusente' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+        '503': { $ref: '#/components/responses/Indisponivel' }
+
+  /templates-estruturais/{idTemplate}/campos:
+    put:
+      tags: [Templates estruturais]
+      operationId: substituirCamposTemplateEstrutural
+      summary: Substitui a lista completa de campos de um template estrutural em rascunho
+      description: |
+        A lista enviada é o **estado final**: mesmo `idCampo` atualiza, novo inclui, ausente sai do template.
+        Tudo numa transação; as regras de unicidade valem para a lista final (trocar ordens ou indexadores
+        entre itens é aceito). Regras validadas antes do banco (400, todos os erros juntos em `errors[]`):
+        `idCampo`, `ordem` e `posicaoIndexador` (quando não nulo) únicos na lista; item com `posicaoIndexador`
+        exige `aceitaNuloVazio = false`; até 200 itens. Campo inexistente responde 422 e nada muda.
+        A operação incrementa a versão do template (novo `ETag`).
+      parameters:
+        - $ref: '#/components/parameters/IdTemplatePath'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CamposTemplateEstruturalEntrada' }
+            example:
+              campos:
+                - { idCampo: 1, ordem: 1, aceitaNuloVazio: false, posicaoIndexador: 1 }
+                - { idCampo: 30, ordem: 2, aceitaNuloVazio: false, posicaoIndexador: 2, descricaoCampoTemplate: Autenticação do DOC }
+                - { idCampo: 3, ordem: 3, aceitaNuloVazio: false }
+      responses:
+        '200':
+          description: Lista substituída; devolve o template com a lista final e o novo `ETag`.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TemplateEstrutural' }
+        '400': { $ref: '#/components/responses/RequisicaoInvalida' }
+        '404': { $ref: '#/components/responses/TemplateNaoEncontrado' }
+        '409': { $ref: '#/components/responses/TemplatePublicado' }
+        '412': { $ref: '#/components/responses/VersaoDesatualizada' }
+        '413': { $ref: '#/components/responses/CorpoGrandeDemais' }
+        '415': { $ref: '#/components/responses/TipoDeMidiaNaoSuportado' }
+        '422': { $ref: '#/components/responses/CampoInexistente' }
+        '428': { $ref: '#/components/responses/IfMatchAusente' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+        '503': { $ref: '#/components/responses/Indisponivel' }
+
+  /templates-variaveis:
+    post:
+      tags: [Templates variáveis]
+      operationId: criarTemplateVariavel
+      summary: Cria um template variável em rascunho, sem campos
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TemplateCriacao' }
+            example: { nome: Variáveis DOC v1 }
+      responses:
+        '201':
+          description: Template criado em `RASCUNHO` com `campos` vazio (ou resposta original repetida).
+          headers:
+            Location: { $ref: '#/components/headers/Location' }
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TemplateVariavel' }
+              example:
+                idTemplate: 019ac9a0-7b1e-7c3d-9f00-0000000000b2
+                nome: Variáveis DOC v1
+                descricao: null
+                situacao: RASCUNHO
+                dataHoraCriacao: '2026-11-28T10:02:00-03:00'
+                dataHoraAtualizacao: '2026-11-28T10:02:00-03:00'
+                campos: []
+        '400': { $ref: '#/components/responses/RequisicaoInvalida' }
+        '409': { $ref: '#/components/responses/ChaveIdempotenciaEmUso' }
+        '413': { $ref: '#/components/responses/CorpoGrandeDemais' }
+        '415': { $ref: '#/components/responses/TipoDeMidiaNaoSuportado' }
+        '422': { $ref: '#/components/responses/ChaveIdempotenciaReutilizada' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+        '503': { $ref: '#/components/responses/Indisponivel' }
+
+  /templates-variaveis/{idTemplate}:
+    get:
+      tags: [Templates variáveis]
+      operationId: consultarTemplateVariavel
+      summary: Consulta um template variável com seus campos
+      description: Inclui `situacao` e as associações em `ordem` crescente.
+      parameters:
+        - $ref: '#/components/parameters/IdTemplatePath'
+      responses:
+        '200':
+          description: Template encontrado.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TemplateVariavel' }
+              example:
+                idTemplate: 019ab5c0-1a2b-7c3d-8e4f-000000000203
+                nome: Variáveis PIX v2
+                descricao: Campos opcionais do comprovante PIX (versão vigente)
+                situacao: PUBLICADO
+                dataHoraCriacao: '2026-11-22T15:00:00-03:00'
+                dataHoraAtualizacao: '2026-11-22T15:00:00-03:00'
+                campos:
+                  - { idCampo: 8, nomeCampo: motivo_pagamento, tipoDado: TEXTO, ordem: 1, aceitaNuloVazio: true, descricaoCampoTemplate: null, descricaoBase: Motivo ou descrição do pagamento, descricaoEfetiva: Motivo ou descrição do pagamento }
+                  - { idCampo: 9, nomeCampo: desconto_aplicado, tipoDado: DECIMAL, ordem: 2, aceitaNuloVazio: true, descricaoCampoTemplate: null, descricaoBase: Desconto em R$, descricaoEfetiva: Desconto em R$ }
+                  - { idCampo: 10, nomeCampo: juros_cobrados, tipoDado: DECIMAL, ordem: 3, aceitaNuloVazio: true, descricaoCampoTemplate: null, descricaoBase: Juros em R$, descricaoEfetiva: Juros em R$ }
+                  - { idCampo: 11, nomeCampo: numero_lote, tipoDado: INTEIRO, ordem: 4, aceitaNuloVazio: true, descricaoCampoTemplate: null, descricaoBase: Número sequencial do lote de processamento, descricaoEfetiva: Número sequencial do lote de processamento }
+                  - { idCampo: 2, nomeCampo: data_hora_transacao, tipoDado: DATA_HORA, ordem: 5, aceitaNuloVazio: true, descricaoCampoTemplate: Data e hora do agendamento (quando houver), descricaoBase: Data e hora da transação (fuso de São Paulo), descricaoEfetiva: Data e hora do agendamento (quando houver) }
+        '400': { $ref: '#/components/responses/RequisicaoInvalida' }
+        '404': { $ref: '#/components/responses/TemplateNaoEncontrado' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+        '503': { $ref: '#/components/responses/Indisponivel' }
+
+  /templates-variaveis/{idTemplate}/campos:
+    put:
+      tags: [Templates variáveis]
+      operationId: substituirCamposTemplateVariavel
+      summary: Substitui a lista completa de campos de um template variável em rascunho
+      description: |
+        Mesma semântica do `PUT /templates-estruturais/{idTemplate}/campos`, sem indexador: `posicaoIndexador`
+        no item é propriedade desconhecida (400). `idCampo` e `ordem` únicos na lista; até 200 itens.
+      parameters:
+        - $ref: '#/components/parameters/IdTemplatePath'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CamposTemplateVariavelEntrada' }
+            example:
+              campos:
+                - { idCampo: 8, ordem: 1, aceitaNuloVazio: true }
+                - { idCampo: 2, ordem: 2, aceitaNuloVazio: true, descricaoCampoTemplate: Data e hora do agendamento (quando houver) }
+      responses:
+        '200':
+          description: Lista substituída; devolve o template com a lista final e o novo `ETag`.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TemplateVariavel' }
+        '400': { $ref: '#/components/responses/RequisicaoInvalida' }
+        '404': { $ref: '#/components/responses/TemplateNaoEncontrado' }
+        '409': { $ref: '#/components/responses/TemplatePublicado' }
+        '412': { $ref: '#/components/responses/VersaoDesatualizada' }
+        '413': { $ref: '#/components/responses/CorpoGrandeDemais' }
+        '415': { $ref: '#/components/responses/TipoDeMidiaNaoSuportado' }
+        '422': { $ref: '#/components/responses/CampoInexistente' }
+        '428': { $ref: '#/components/responses/IfMatchAusente' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+        '503': { $ref: '#/components/responses/Indisponivel' }
+
+  /modelos:
+    post:
+      tags: [Modelos]
+      operationId: criarModelo
+      summary: Cria um modelo, sempre em rascunho
+      description: |
+        Os templates são opcionais (o modelo pode nascer sem partes) e podem estar em `RASCUNHO` ou
+        `PUBLICADO`: referenciar um template publicado não o altera. Template informado e inexistente
+        responde 422 apontando a propriedade. A chave `(idModelo, versao)` já existente responde 409.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ModeloCriacao' }
+            examples:
+              sem-partes:
+                summary: Modelo só com a descrição
+                value: { idModelo: COMPDOC, versao: 1, descricao: Comprovante de DOC (v1) }
+              com-partes:
+                summary: Modelo com os dois templates
+                value:
+                  idModelo: COMPDOC
+                  versao: 1
+                  descricao: Comprovante de DOC (v1)
+                  idTemplateEstrutural: 019ac9a0-7b1e-7c3d-9f00-0000000000a1
+                  idTemplateVariavel: 019ac9a0-7b1e-7c3d-9f00-0000000000b2
+      responses:
+        '201':
+          description: Modelo criado em `RASCUNHO` (ou resposta original repetida).
+          headers:
+            Location: { $ref: '#/components/headers/Location' }
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Modelo' }
+              example:
+                idModelo: COMPDOC
+                versao: 1
+                descricao: Comprovante de DOC (v1)
+                situacao: RASCUNHO
+                idTemplateEstrutural: null
+                idTemplateVariavel: null
+                dataHoraCriacao: '2026-11-28T10:05:00-03:00'
+                dataHoraAtualizacao: '2026-11-28T10:05:00-03:00'
+        '400': { $ref: '#/components/responses/RequisicaoInvalida' }
+        '409':
+          description: A versão `(idModelo, versao)` já existe, ou a mesma `Idempotency-Key` está em processamento.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+              example:
+                type: about:blank
+                title: Modelo já existe
+                status: 409
+                detail: Já existe o modelo COMPPIX versão 2.
+        '413': { $ref: '#/components/responses/CorpoGrandeDemais' }
+        '415': { $ref: '#/components/responses/TipoDeMidiaNaoSuportado' }
+        '422': { $ref: '#/components/responses/ReferenciaInexistenteOuChaveReutilizada' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+        '503': { $ref: '#/components/responses/Indisponivel' }
+
+  /modelos/{idModelo}/versoes/{versao}:
+    get:
+      tags: [Modelos]
+      operationId: consultarModelo
+      summary: Consulta um modelo (cabeçalho e referências aos templates)
+      description: |
+        Visão editável, com `ETag`. Para o detalhe com os campos dos templates, use a
+        `gestao-comprovantesquery` (`GET /modelos/{idModelo}/versoes/{versao}`).
+      parameters:
+        - $ref: '#/components/parameters/IdModeloPath'
+        - $ref: '#/components/parameters/VersaoPath'
+      responses:
+        '200':
+          description: Modelo encontrado.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Modelo' }
+              example:
+                idModelo: COMPPIX
+                versao: 3
+                descricao: Comprovante de Pagamento PIX (v3, em construção)
+                situacao: RASCUNHO
+                idTemplateEstrutural: 019ab5c0-1a2b-7c3d-8e4f-000000000301
+                idTemplateVariavel: 019ab5c0-1a2b-7c3d-8e4f-000000000302
+                dataHoraCriacao: '2026-11-22T15:00:00-03:00'
+                dataHoraAtualizacao: '2026-11-22T15:00:00-03:00'
+        '400': { $ref: '#/components/responses/RequisicaoInvalida' }
+        '404': { $ref: '#/components/responses/ModeloNaoEncontrado' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+        '503': { $ref: '#/components/responses/Indisponivel' }
+    patch:
+      tags: [Modelos]
+      operationId: alterarModelo
+      summary: Altera um modelo em rascunho (JSON Merge Patch, RFC 7396)
+      description: |
+        Alteráveis: `descricao`, `idTemplateEstrutural`, `idTemplateVariavel`. Propriedade ausente = inalterada;
+        template `null` desvincula a parte. `idModelo`, `versao` e `situacao` não são alteráveis (propriedade
+        desconhecida, 400). Modelo `ATIVO`/`INATIVO` responde 409. Template informado e inexistente responde 422.
+      parameters:
+        - $ref: '#/components/parameters/IdModeloPath'
+        - $ref: '#/components/parameters/VersaoPath'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: { $ref: '#/components/schemas/ModeloAlteracao' }
+            examples:
+              descricao-e-template:
+                summary: Troca a descrição e o template estrutural
+                value:
+                  descricao: Comprovante de Pagamento PIX (v3, revisada)
+                  idTemplateEstrutural: 019ab5c0-1a2b-7c3d-8e4f-000000000201
+              desvincular:
+                summary: Desvincula o template variável
+                value: { idTemplateVariavel: null }
+      responses:
+        '200':
+          description: Modelo alterado, com novo `ETag` e `dataHoraAtualizacao` renovada.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Modelo' }
+        '400': { $ref: '#/components/responses/RequisicaoInvalida' }
+        '404': { $ref: '#/components/responses/ModeloNaoEncontrado' }
+        '409':
+          description: Modelo publicado (`ATIVO`/`INATIVO`) é imutável.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+              example:
+                type: about:blank
+                title: Modelo publicado é imutável
+                status: 409
+                detail: O modelo COMPPIX versão 2 está ATIVO e não pode ser alterado; crie uma nova versão.
+        '412': { $ref: '#/components/responses/VersaoDesatualizada' }
+        '413': { $ref: '#/components/responses/CorpoGrandeDemais' }
+        '415': { $ref: '#/components/responses/TipoDeMidiaNaoSuportado' }
+        '422':
+          description: Um template informado não existe.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+              example:
+                type: about:blank
+                title: Referência inexistente
+                status: 422
+                detail: Um ou mais recursos referenciados não existem.
+                errors:
+                  - { parametro: idTemplateEstrutural, mensagem: template estrutural 019ac9a0-0000-7000-8000-000000000000 não existe }
+        '428': { $ref: '#/components/responses/IfMatchAusente' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+        '503': { $ref: '#/components/responses/Indisponivel' }
+
+components:
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        Chave escolhida pelo cliente (recomendado: UUID) para repetir a criação com segurança. Vale por rota e por
+        pelo menos 24 h. Ausente ou fora do padrão: 400 com `errors[].parametro = Idempotency-Key`.
+      schema: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
+      example: 6f1c2a9e-5b7d-4c1a-9e3f-2d8b7a6c5e41
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: |
+        `ETag` atual do recurso, obtido no `GET` ou na última escrita. Ausente: 428. Desatualizado: 412.
+        Só `ETag` forte de um valor (`*` e listas não são aceitos: 400).
+      schema: { $ref: '#/components/schemas/EntityTag' }
+      example: '"3"'
+    IdModeloPath:
+      name: idModelo
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/IdModelo' }
+    VersaoPath:
+      name: versao
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Versao' }
+    IdTemplatePath:
+      name: idTemplate
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/IdTemplate' }
+    IdCampoPath:
+      name: idCampo
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/IdCampo' }
+
+  headers:
+    Location:
+      description: Caminho do recurso criado (`/campos/{idCampo}`, `/templates-*/{idTemplate}` ou `/modelos/{idModelo}/versoes/{versao}`).
+      required: true
+      schema: { type: string, format: uri-reference }
+    ETag:
+      description: Versão do recurso (`"<dataVersion>"`), forte. Envie de volta em `If-Match` para alterar.
+      required: true
+      schema: { $ref: '#/components/schemas/EntityTag' }
+    RetryAfter:
+      description: Segundos até tentar novamente.
+      required: true
+      schema: { type: integer, minimum: 1 }
+
+  schemas:
+    EntityTag:
+      type: string
+      pattern: '^"[0-9]+"$'
+      description: ETag forte com a versão numérica do recurso, entre aspas.
+      example: '"3"'
+    SituacaoModelo:
+      type: string
+      enum: [RASCUNHO, ATIVO, INATIVO]
+      description: |
+        RASCUNHO = em construção; ATIVO = publicado e vigente; INATIVO = publicado e retirado.
+        Clientes devem tolerar valores novos no futuro.
+    SituacaoTemplate:
+      type: string
+      enum: [RASCUNHO, PUBLICADO]
+      description: |
+        RASCUNHO = editável; PUBLICADO = referenciado por modelo publicado, imutável (crie outro template).
+        Clientes devem tolerar valores novos no futuro.
+    IdModelo:
+      type: string
+      pattern: '^[A-Z0-9_]{1,10}$'
+      example: COMPPIX
+    Versao:
+      type: integer
+      minimum: 1
+      maximum: 999
+      example: 2
+    IdTemplate:
+      type: string
+      format: uuid
+      description: UUIDv7 gerado pela aplicação.
+      example: 019ab5c0-1a2b-7c3d-8e4f-000000000301
+    IdCampo:
+      type: integer
+      format: int64
+      minimum: 1
+      example: 3
+    TipoDado:
+      type: string
+      enum: [TEXTO, INTEIRO, DECIMAL, DATA, DATA_HORA, BOOLEANO, UUID]
+    Nome:
+      type: string
+      minLength: 1
+      maxLength: 100
+      pattern: '\S'
+      description: Texto não vazio e não só de espaços, até 100 caracteres.
+    Descricao:
+      type: string
+      maxLength: 1000
+    Ordem:
+      type: integer
+      format: int32
+      minimum: 1
+      maximum: 2147483647
+      description: Posição do campo no template (única por template).
+    PosicaoIndexador:
+      type: [integer, 'null']
+      minimum: 1
+      maximum: 5
+      description: Posição do indexador (1 a 5, única por template). Nulo ou ausente quando o campo não é indexador.
+
+    # ------------------------------------------------------------------ requisições
+    CampoCriacao:
+      type: object
+      additionalProperties: false
+      required: [nomeCampo, tipoDado]
+      properties:
+        nomeCampo: { $ref: '#/components/schemas/Nome' }
+        tipoDado: { $ref: '#/components/schemas/TipoDado' }
+        descricaoBase:
+          oneOf:
+            - { $ref: '#/components/schemas/Descricao' }
+            - { type: 'null' }
+          description: Descrição padrão do campo (opcional).
+
+    TemplateCriacao:
+      type: object
+      additionalProperties: false
+      required: [nome]
+      properties:
+        nome: { $ref: '#/components/schemas/Nome' }
+        descricao:
+          oneOf:
+            - { $ref: '#/components/schemas/Descricao' }
+            - { type: 'null' }
+
+    TemplateAlteracao:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: JSON Merge Patch. Ausente = inalterado; `descricao` nula limpa a descrição.
+      properties:
+        nome: { $ref: '#/components/schemas/Nome' }
+        descricao:
+          oneOf:
+            - { $ref: '#/components/schemas/Descricao' }
+            - { type: 'null' }
+
+    AssociacaoEstruturalEntrada:
+      type: object
+      additionalProperties: false
+      required: [idCampo, ordem, aceitaNuloVazio]
+      properties:
+        idCampo: { $ref: '#/components/schemas/IdCampo' }
+        ordem: { $ref: '#/components/schemas/Ordem' }
+        aceitaNuloVazio: { type: boolean, description: 'Deve ser false quando há posicaoIndexador.' }
+        posicaoIndexador: { $ref: '#/components/schemas/PosicaoIndexador' }
+        descricaoCampoTemplate:
+          oneOf:
+            - { $ref: '#/components/schemas/Descricao' }
+            - { type: 'null' }
+          description: Descrição do campo neste template; nula = vale `descricaoBase` do campo.
+
+    AssociacaoVariavelEntrada:
+      type: object
+      additionalProperties: false
+      required: [idCampo, ordem, aceitaNuloVazio]
+      properties:
+        idCampo: { $ref: '#/components/schemas/IdCampo' }
+        ordem: { $ref: '#/components/schemas/Ordem' }
+        aceitaNuloVazio: { type: boolean }
+        descricaoCampoTemplate:
+          oneOf:
+            - { $ref: '#/components/schemas/Descricao' }
+            - { type: 'null' }
+
+    CamposTemplateEstruturalEntrada:
+      type: object
+      additionalProperties: false
+      required: [campos]
+      properties:
+        campos:
+          type: array
+          maxItems: 200
+          description: Lista final (pode ser vazia). `idCampo`, `ordem` e `posicaoIndexador` não nulo únicos na lista.
+          items: { $ref: '#/components/schemas/AssociacaoEstruturalEntrada' }
+
+    CamposTemplateVariavelEntrada:
+      type: object
+      additionalProperties: false
+      required: [campos]
+      properties:
+        campos:
+          type: array
+          maxItems: 200
+          description: Lista final (pode ser vazia). `idCampo` e `ordem` únicos na lista.
+          items: { $ref: '#/components/schemas/AssociacaoVariavelEntrada' }
+
+    ModeloCriacao:
+      type: object
+      additionalProperties: false
+      required: [idModelo, versao, descricao]
+      properties:
+        idModelo: { $ref: '#/components/schemas/IdModelo' }
+        versao: { $ref: '#/components/schemas/Versao' }
+        descricao:
+          allOf:
+            - { $ref: '#/components/schemas/Descricao' }
+          minLength: 1
+          pattern: '\S'
+        idTemplateEstrutural:
+          oneOf:
+            - { $ref: '#/components/schemas/IdTemplate' }
+            - { type: 'null' }
+        idTemplateVariavel:
+          oneOf:
+            - { $ref: '#/components/schemas/IdTemplate' }
+            - { type: 'null' }
+
+    ModeloAlteracao:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: JSON Merge Patch. Ausente = inalterado; template `null` desvincula a parte.
+      properties:
+        descricao:
+          allOf:
+            - { $ref: '#/components/schemas/Descricao' }
+          minLength: 1
+          pattern: '\S'
+        idTemplateEstrutural:
+          oneOf:
+            - { $ref: '#/components/schemas/IdTemplate' }
+            - { type: 'null' }
+        idTemplateVariavel:
+          oneOf:
+            - { $ref: '#/components/schemas/IdTemplate' }
+            - { type: 'null' }
+
+    # ------------------------------------------------------------------ respostas
+    Campo:
+      type: object
+      required: [idCampo, nomeCampo, tipoDado, descricaoBase, dataHoraCriacao, dataHoraAtualizacao]
+      properties:
+        idCampo: { $ref: '#/components/schemas/IdCampo' }
+        nomeCampo: { type: string }
+        tipoDado: { $ref: '#/components/schemas/TipoDado' }
+        descricaoBase: { type: [string, 'null'] }
+        dataHoraCriacao: { type: string, format: date-time }
+        dataHoraAtualizacao: { type: string, format: date-time }
+
+    CampoEstrutural:
+      type: object
+      required: [idCampo, nomeCampo, tipoDado, ordem, aceitaNuloVazio, posicaoIndexador, descricaoCampoTemplate, descricaoBase, descricaoEfetiva]
+      properties:
+        idCampo: { $ref: '#/components/schemas/IdCampo' }
+        nomeCampo: { type: string }
+        tipoDado: { $ref: '#/components/schemas/TipoDado' }
+        ordem: { type: integer, minimum: 1 }
+        aceitaNuloVazio: { type: boolean }
+        posicaoIndexador: { $ref: '#/components/schemas/PosicaoIndexador' }
+        descricaoCampoTemplate: { type: [string, 'null'], description: Descrição própria do campo neste template. }
+        descricaoBase: { type: [string, 'null'], description: Descrição padrão do campo. }
+        descricaoEfetiva: { type: [string, 'null'], description: 'descricaoCampoTemplate, ou descricaoBase quando aquela é nula.' }
+
+    CampoVariavel:
+      type: object
+      required: [idCampo, nomeCampo, tipoDado, ordem, aceitaNuloVazio, descricaoCampoTemplate, descricaoBase, descricaoEfetiva]
+      properties:
+        idCampo: { $ref: '#/components/schemas/IdCampo' }
+        nomeCampo: { type: string }
+        tipoDado: { $ref: '#/components/schemas/TipoDado' }
+        ordem: { type: integer, minimum: 1 }
+        aceitaNuloVazio: { type: boolean }
+        descricaoCampoTemplate: { type: [string, 'null'] }
+        descricaoBase: { type: [string, 'null'] }
+        descricaoEfetiva: { type: [string, 'null'] }
+
+    TemplateEstrutural:
+      type: object
+      required: [idTemplate, nome, descricao, situacao, dataHoraCriacao, dataHoraAtualizacao, campos]
+      properties:
+        idTemplate: { $ref: '#/components/schemas/IdTemplate' }
+        nome: { type: string }
+        descricao: { type: [string, 'null'] }
+        situacao: { $ref: '#/components/schemas/SituacaoTemplate' }
+        dataHoraCriacao: { type: string, format: date-time }
+        dataHoraAtualizacao: { type: string, format: date-time }
+        campos:
+          type: array
+          description: Associações em `ordem` crescente.
+          items: { $ref: '#/components/schemas/CampoEstrutural' }
+
+    TemplateVariavel:
+      type: object
+      required: [idTemplate, nome, descricao, situacao, dataHoraCriacao, dataHoraAtualizacao, campos]
+      properties:
+        idTemplate: { $ref: '#/components/schemas/IdTemplate' }
+        nome: { type: string }
+        descricao: { type: [string, 'null'] }
+        situacao: { $ref: '#/components/schemas/SituacaoTemplate' }
+        dataHoraCriacao: { type: string, format: date-time }
+        dataHoraAtualizacao: { type: string, format: date-time }
+        campos:
+          type: array
+          description: Associações em `ordem` crescente.
+          items: { $ref: '#/components/schemas/CampoVariavel' }
+
+    Modelo:
+      type: object
+      required: [idModelo, versao, descricao, situacao, idTemplateEstrutural, idTemplateVariavel, dataHoraCriacao, dataHoraAtualizacao]
+      properties:
+        idModelo: { $ref: '#/components/schemas/IdModelo' }
+        versao: { $ref: '#/components/schemas/Versao' }
+        descricao: { type: string }
+        situacao: { $ref: '#/components/schemas/SituacaoModelo' }
+        idTemplateEstrutural:
+          oneOf:
+            - { $ref: '#/components/schemas/IdTemplate' }
+            - { type: 'null' }
+        idTemplateVariavel:
+          oneOf:
+            - { $ref: '#/components/schemas/IdTemplate' }
+            - { type: 'null' }
+        dataHoraCriacao: { type: string, format: date-time }
+        dataHoraAtualizacao: { type: string, format: date-time }
+
+    ProblemDetails:
+      type: object
+      description: Problem Details (RFC 9457). Nunca traz SQL, tabela, constraint, stack ou credencial.
+      required: [title, status]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+          default: 'about:blank'
+          description: Tipo do problema. Pode vir omitido, o que equivale a `about:blank` (RFC 9457, seção 3.1.1).
+        title: { type: string }
+        status: { type: integer, minimum: 400, maximum: 599 }
+        detail: { type: string }
+        instance: { type: string }
+        errors:
+          type: array
+          description: |
+            Presente em 400 (um item por erro de formato, todos juntos) e em 422 de referência inexistente.
+            `parametro` é o header, o parâmetro de path ou o caminho da propriedade no corpo (`campos[2].ordem`).
+          items:
+            type: object
+            required: [parametro, mensagem]
+            properties:
+              parametro: { type: string, example: idModelo }
+              mensagem: { type: string, example: 'deve casar com ^[A-Z0-9_]{1,10}$' }
+
+  examples:
+    TemplateEstruturalComppixV3:
+      summary: Template estrutural do COMPPIX v3 (seed, RASCUNHO)
+      value:
+        idTemplate: 019ab5c0-1a2b-7c3d-8e4f-000000000301
+        nome: Estrutura PIX v3 (rascunho)
+        descricao: Rascunho da próxima versão do PIX
+        situacao: RASCUNHO
+        dataHoraCriacao: '2026-11-22T15:00:00-03:00'
+        dataHoraAtualizacao: '2026-11-22T15:00:00-03:00'
+        campos:
+          - { idCampo: 1, nomeCampo: id_transacao, tipoDado: UUID, ordem: 1, aceitaNuloVazio: false, posicaoIndexador: 1, descricaoCampoTemplate: null, descricaoBase: Identificador único da transação, descricaoEfetiva: Identificador único da transação }
+          - { idCampo: 13, nomeCampo: chave_pix_recebedor, tipoDado: TEXTO, ordem: 2, aceitaNuloVazio: false, posicaoIndexador: 2, descricaoCampoTemplate: null, descricaoBase: Chave PIX do recebedor, descricaoEfetiva: Chave PIX do recebedor }
+          - { idCampo: 2, nomeCampo: data_hora_transacao, tipoDado: DATA_HORA, ordem: 3, aceitaNuloVazio: false, posicaoIndexador: null, descricaoCampoTemplate: null, descricaoBase: Data e hora da transação (fuso de São Paulo), descricaoEfetiva: Data e hora da transação (fuso de São Paulo) }
+          - { idCampo: 3, nomeCampo: valor, tipoDado: DECIMAL, ordem: 4, aceitaNuloVazio: false, posicaoIndexador: null, descricaoCampoTemplate: null, descricaoBase: Valor da transação em R$ (formato 10.2), descricaoEfetiva: Valor da transação em R$ (formato 10.2) }
+
+  responses:
+    RequisicaoInvalida:
+      description: |
+        Requisição mal formada: JSON inválido, propriedade desconhecida (inclusive `situacao` ou `snake_case`),
+        tipo/padrão/limite violado, regra da lista de associações violada, header obrigatório ausente
+        (`Idempotency-Key`) ou fora do padrão. Todos os erros vêm juntos em `errors[]`, sem consultar o banco.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+          examples:
+            varios-erros:
+              summary: POST /modelos com idModelo "comp pix" e versao 0
+              value:
+                type: about:blank
+                title: Requisição inválida
+                status: 400
+                detail: Um ou mais parâmetros são inválidos.
+                errors:
+                  - { parametro: idModelo, mensagem: 'deve casar com ^[A-Z0-9_]{1,10}$' }
+                  - { parametro: versao, mensagem: deve ser no mínimo 1 }
+            propriedade-desconhecida:
+              summary: Corpo com situacao
+              value:
+                type: about:blank
+                title: Requisição inválida
+                status: 400
+                detail: Um ou mais parâmetros são inválidos.
+                errors:
+                  - { parametro: situacao, mensagem: propriedade desconhecida }
+            lista-invalida:
+              summary: PUT …/campos com ordem repetida e indexador que aceita nulo
+              value:
+                type: about:blank
+                title: Requisição inválida
+                status: 400
+                detail: Um ou mais parâmetros são inválidos.
+                errors:
+                  - { parametro: 'campos[2].ordem', mensagem: 'ordem 3 repetida (também em campos[1])' }
+                  - { parametro: 'campos[0].aceitaNuloVazio', mensagem: campo indexador não pode aceitar nulo ou vazio }
+            sem-chave:
+              summary: POST sem Idempotency-Key
+              value:
+                type: about:blank
+                title: Requisição inválida
+                status: 400
+                detail: Um ou mais parâmetros são inválidos.
+                errors:
+                  - { parametro: Idempotency-Key, mensagem: header obrigatório }
+    TemplateNaoEncontrado:
+      description: Não existe template com o `idTemplate` informado.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+          example:
+            type: about:blank
+            title: Template não encontrado
+            status: 404
+            detail: Não existe o template 019ac9a0-0000-7000-8000-000000000000.
+    ModeloNaoEncontrado:
+      description: Não existe modelo com o `idModelo` e a `versao` informados.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+          example:
+            type: about:blank
+            title: Modelo não encontrado
+            status: 404
+            detail: Não existe o modelo COMPPIX versão 999.
+    TemplatePublicado:
+      description: |
+        Template `PUBLICADO` (ou referenciado por modelo publicado, detectado pelo banco) é imutável.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+          example:
+            type: about:blank
+            title: Template publicado é imutável
+            status: 409
+            detail: O template está publicado e não pode ser alterado; crie outro template.
+    ChaveIdempotenciaEmUso:
+      description: A mesma `Idempotency-Key` está em processamento por outra requisição; repita em seguida.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+          example:
+            type: about:blank
+            title: Requisição em processamento
+            status: 409
+            detail: Outra requisição com a mesma Idempotency-Key está em processamento.
+    ChaveIdempotenciaReutilizada:
+      description: A `Idempotency-Key` já foi usada nesta rota com outro corpo.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+          example:
+            type: about:blank
+            title: Idempotency-Key reutilizada
+            status: 422
+            detail: A Idempotency-Key já foi usada nesta rota com outro corpo.
+    ReferenciaInexistenteOuChaveReutilizada:
+      description: Template informado inexistente (com `errors[]`) ou `Idempotency-Key` reutilizada com outro corpo.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+          examples:
+            template-inexistente:
+              value:
+                type: about:blank
+                title: Referência inexistente
+                status: 422
+                detail: Um ou mais recursos referenciados não existem.
+                errors:
+                  - { parametro: idTemplateEstrutural, mensagem: template estrutural 019ac9a0-0000-7000-8000-000000000000 não existe }
+            chave-reutilizada:
+              value:
+                type: about:blank
+                title: Idempotency-Key reutilizada
+                status: 422
+                detail: A Idempotency-Key já foi usada nesta rota com outro corpo.
+    CampoInexistente:
+      description: Um ou mais itens referenciam `idCampo` inexistente; nenhuma associação muda.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+          example:
+            type: about:blank
+            title: Referência inexistente
+            status: 422
+            detail: Um ou mais recursos referenciados não existem.
+            errors:
+              - { parametro: 'campos[1].idCampo', mensagem: campo 9999 não existe }
+    VersaoDesatualizada:
+      description: O `If-Match` não corresponde ao `ETag` atual (outro cliente alterou antes). Releia e repita.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+          example:
+            type: about:blank
+            title: Versão desatualizada
+            status: 412
+            detail: O recurso foi alterado por outra requisição; consulte novamente e reaplique a alteração.
+    IfMatchAusente:
+      description: Alteração sem `If-Match`.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+          example:
+            type: about:blank
+            title: If-Match obrigatório
+            status: 428
+            detail: Envie o header If-Match com o ETag atual do recurso.
+    CorpoGrandeDemais:
+      description: Corpo acima de 64 KB.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+          example:
+            type: about:blank
+            title: Corpo grande demais
+            status: 413
+            detail: O corpo da requisição passa do limite de 64 KB.
+    TipoDeMidiaNaoSuportado:
+      description: '`Content-Type` diferente do declarado na operação.'
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+          example:
+            type: about:blank
+            title: Tipo de mídia não suportado
+            status: 415
+            detail: Use application/json (ou application/merge-patch+json no PATCH).
+    ErroInterno:
+      description: Falha inesperada. O detalhe interno não é exposto (fica só no log).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+          example:
+            type: about:blank
+            title: Erro interno
+            status: 500
+            detail: Ocorreu um erro inesperado.
+    Indisponivel:
+      description: |
+        Banco indisponível, pool esgotado, tempo de consulta ou de lock excedido, deadlock ou falha de
+        serialização. Repita após `Retry-After` com a mesma `Idempotency-Key`/`If-Match`.
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+          example:
+            type: about:blank
+            title: Serviço indisponível
+            status: 503
+            detail: O catálogo está temporariamente indisponível; tente novamente.

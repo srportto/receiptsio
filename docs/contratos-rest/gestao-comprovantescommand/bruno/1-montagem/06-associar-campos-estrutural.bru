@@ -1,0 +1,43 @@
+meta {
+  name: Associar campos ao template estrutural (PUT 200)
+  type: http
+  seq: 6
+}
+
+put {
+  url: {{baseUrl}}/templates-estruturais/{{idTemplateEstrutural}}/campos
+  body: json
+  auth: none
+}
+
+headers {
+  If-Match: {{etagTemplateEstrutural}}
+}
+
+body:json {
+  {
+    "campos": [
+      { "idCampo": 1, "ordem": 1, "aceitaNuloVazio": false, "posicaoIndexador": 1 },
+      { "idCampo": {{idCampoNovo}}, "ordem": 2, "aceitaNuloVazio": false, "posicaoIndexador": 2, "descricaoCampoTemplate": "Autenticação do DOC" },
+      { "idCampo": 3, "ordem": 3, "aceitaNuloVazio": false }
+    ]
+  }
+}
+
+script:post-response {
+  bru.setVar("etagTemplateEstruturalAnterior", bru.getVar("etagTemplateEstrutural"));
+  bru.setVar("etagTemplateEstrutural", res.headers["etag"]);
+}
+
+tests {
+  test("200 com três campos em ordem e novo ETag", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.campos.map(c => c.ordem)).to.eql([1, 2, 3]);
+    expect(res.body.campos[0].posicaoIndexador).to.equal(1);
+    expect(res.headers["etag"]).to.not.equal(bru.getVar("etagTemplateEstruturalAnterior"));
+  });
+}
+
+docs {
+  Campos do seed: id_transacao (1, indexador 1) e valor (3); mais o campo criado nesta execução (indexador 2).
+}

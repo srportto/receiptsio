@@ -1,0 +1,35 @@
+meta {
+  name: Criar campo - replay idempotente (201 igual)
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/campos
+  body: json
+  auth: none
+}
+
+headers {
+  Idempotency-Key: {{chaveCampo}}
+}
+
+body:json {
+  {
+    "nomeCampo": "{{nomeCampoNovo}}",
+    "tipoDado": "TEXTO",
+    "descricaoBase": "Código de autenticação do comprovante"
+  }
+}
+
+tests {
+  test("mesma chave + mesmo corpo devolve a resposta original", function () {
+    expect(res.status).to.equal(201);
+    expect(res.body.idCampo).to.equal(bru.getVar("idCampoNovo"));
+    expect(res.headers["location"]).to.equal("/campos/" + bru.getVar("idCampoNovo"));
+  });
+}
+
+docs {
+  Retry após perda da resposta: nenhum campo novo é criado (o idCampo é o mesmo da requisição anterior).
+}

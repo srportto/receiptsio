@@ -13,11 +13,15 @@ get {
 tests {
   test("detalhe com campos dos dois templates", function () {
     expect(res.status).to.equal(200);
+    // modelo do seed com os dois templates; em rascunho sem partes o template viria null
     expect(res.body.templateEstrutural.campos).to.be.an("array");
     expect(res.body.templateVariavel.campos).to.be.an("array");
+    expect(["RASCUNHO", "PUBLICADO"]).to.include(res.body.templateEstrutural.situacao);
+    expect(["RASCUNHO", "PUBLICADO"]).to.include(res.body.templateVariavel.situacao);
   });
 }
 
 docs {
   Modelo completo com campos estruturais (com indexadores) e variáveis, ordenados por ordem.
+  Cada template traz situacao (RASCUNHO/PUBLICADO) e é null em rascunho que ainda não o tem.
 }

@@ -5,6 +5,7 @@ import br.com.srportto.gestaocomprovantesquery.domain.exception.ModeloNaoEncontr
 import br.com.srportto.gestaocomprovantesquery.domain.exception.ParametrosInvalidosException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -12,6 +13,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+import org.springframework.web.util.DisconnectedClientHelper;
 
 /**
  * Ponto central de erro HTTP (RFC 9457 Problem Details). Estender {@link ResponseEntityExceptionHandler} cobre 405,
@@ -44,7 +46,8 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(CatalogoIndisponivelException.class)
     public ResponseEntity<ProblemDetail> indisponivel(CatalogoIndisponivelException erro) {
-        LOG.warn("Catálogo indisponível: {}", erro.getCause() == null ? erro.getMessage() : erro.getCause().toString());
+        // a causa mais específica (ex.: "Connection refused", SQLSTATE do driver) diz o porquê; o embrulho do pool não
+        LOG.warn("Catálogo indisponível: {}", NestedExceptionUtils.getMostSpecificCause(erro).toString());
         var problema = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
                 "Catálogo temporariamente indisponível. Tente novamente em instantes.");
         problema.setTitle("Serviço indisponível");
@@ -53,12 +56,21 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
                 .body(problema);
     }
 
-    /** Falha não prevista: detalhe genérico para o cliente, causa completa no log. */
+    /**
+     * Falha não prevista (inclui credencial do banco recusada, que é erro de configuração): detalhe genérico para o
+     * cliente, causa completa no log. Cliente que desconectou não é falha do servidor: sem ERROR e sem corpo, porque
+     * não há para quem escrever (devolver null encerra a requisição sem tentar escrever).
+     */
     @ExceptionHandler(Exception.class)
-    public ProblemDetail inesperado(Exception erro) {
-        LOG.error("Falha inesperada", erro);
+    public ResponseEntity<ProblemDetail> inesperado(Exception erro) {
+        if (DisconnectedClientHelper.isClientDisconnectedException(erro)) {
+            LOG.debug("Cliente desconectou antes da resposta: {}", erro.toString());
+            return null;
+        }
+        LOG.error("Falha inesperada; causa mais específica: {}",
+                NestedExceptionUtils.getMostSpecificCause(erro).toString(), erro);
         var problema = ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, "Erro interno");
         problema.setTitle("Erro interno");
-        return problema;
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(problema);
     }
 }

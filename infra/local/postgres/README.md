@@ -110,14 +110,23 @@ Schema dedicado: `catalogo`.
 | Tabela | O que é | Colunas principais |
 |---|---|---|
 | `campo` | dicionário de campos reutilizáveis | `id_campo` (identity), `nome_campo`, `tipo_dado`, `descricao_base`, `data_version` |
-| `template_estrutural` | estrutura obrigatória do comprovante | `id_template_estrutural` (UUIDv7), `nome_template`, `descricao`, `data_version` |
+| `template_estrutural` | estrutura obrigatória do comprovante | `id_template_estrutural` (UUIDv7), `nome_template`, `descricao`, `situacao`, `data_version` |
 | `template_estrutural_campo` | campos do template estrutural | `ordem`, `posicao_indexador` (1–5 ou nulo), `aceita_nulo_vazio`, `descricao_campo_template` |
-| `template_variavel` | campos complementares | `id_template_variavel` (UUIDv7), `nome_template`, `descricao`, `data_version` |
+| `template_variavel` | campos complementares | `id_template_variavel` (UUIDv7), `nome_template`, `descricao`, `situacao`, `data_version` |
 | `template_variavel_campo` | campos do template variável | `ordem`, `aceita_nulo_vazio`, `descricao_campo_template` |
 | `modelo` | uma versão de um tipo de comprovante | PK `(id_modelo, versao)`, `descricao`, `situacao`, FKs dos dois templates, `data_version` |
-| `vw_modelo_completo` (view) | o que o cache carrega | uma linha por modelo, campos dos dois templates em `jsonb` |
+| `vw_modelo_completo` (view) | o que o cache carrega | uma linha por modelo (inclusive rascunho sem templates, via `LEFT JOIN`), campos dos dois templates em `jsonb`, `situacao_template_estrutural` e `situacao_template_variavel` no fim |
+| `chave_idempotencia` | chaves dos `POST` idempotentes da aplicação de escrita (v1.0.08) | PK `(rota, chave)`, `hash_corpo`, `status_http`, `location`, `corpo_resposta`, `data_hora_criacao` |
 
-Todas as tabelas têm `data_hora_criacao` e `data_hora_atualizacao` (`timestamptz`).
+Todas as tabelas têm `data_hora_criacao` e `data_hora_atualizacao` (`timestamptz`), exceto `chave_idempotencia` (só `data_hora_criacao`; é expurgada pela aplicação após 24 h).
+
+### Situação do template (v1.0.08)
+
+`situacao` em `template_estrutural` e `template_variavel`: `RASCUNHO` (padrão, editável) ou `PUBLICADO` (compõe ou compôs versão publicada;
+não muda mais, crie outro template). A regra de edição fica **na aplicação** (sem trigger novo); os triggers da v1.0.05 continuam
+como rede de segurança. A v1.0.08 marcou `PUBLICADO` todo template referenciado por modelo `ATIVO`/`INATIVO` (backfill com
+`trg_template_*_imutavel` desabilitados e reabilitados na mesma transação). A role de escrita **não** tem `UPDATE (situacao)`:
+a feature de publicação concederá a coluna e deverá marcar os templates `PUBLICADO` antes de mudar o modelo para `ATIVO`.
 
 ### `data_version` (lock otimista)
 
@@ -144,9 +153,15 @@ UPDATE catalogo.campo
 **Restrições (constraints)**
 - Campo único por `lower(nome_campo)` + `tipo_dado`; `tipo_dado` em domínio fechado (`TEXTO, INTEIRO, DECIMAL, DATA, DATA_HORA, BOOLEANO, UUID`).
 - Campo em uso não pode ser excluído (FK `RESTRICT`).
-- Um campo aparece no máximo uma vez por template; `ordem` única por template.
+- Um campo aparece no máximo uma vez por template (PK, imediata); `ordem` única por template.
 - Indexador: posição 1–5, única por template, e **não aceita nulo/vazio**. O template variável não tem indexador.
-- Modelo = um template estrutural + um variável (FKs `NOT NULL`); `id_modelo` em `[A-Z0-9_]{1,10}`; `versao` 1–999.
+- **Unicidade deferida (v1.0.08):** `uk_template_estrutural_campo_ordem`, `uk_template_estrutural_campo_posicao_indexador` e
+  `uk_template_variavel_campo_ordem` são `DEFERRABLE INITIALLY DEFERRED`: só o estado final é checado, no `COMMIT`. Assim dá para
+  trocar ordem/indexador entre dois campos ou reaproveitar a ordem de um campo retirado numa transação. A violação aparece no
+  `COMMIT` (`23505`); para checar antes use `SET CONSTRAINTS <nome> IMMEDIATE` (o `verificar-catalogo.sql` faz isso).
+- Modelo = um template estrutural + um variável; `id_modelo` em `[A-Z0-9_]{1,10}`; `versao` 1–999. Desde a v1.0.08 as FKs são
+  anuláveis: o **rascunho pode ser montado sem as partes**, e `ck_modelo_publicado_com_templates` exige os dois templates em
+  `ATIVO`/`INATIVO`.
 - No máximo uma versão `ATIVO` por `id_modelo` (índice único parcial).
 
 **Triggers (somente de regra de negócio; "publicado" = `ATIVO` ou `INATIVO`)**
@@ -203,12 +218,13 @@ Mais exemplos (inclusive como publicar o `COMPBOL` v2) em `exemplos-queries.sql`
 
 | Role | Privilégios | Uso |
 |---|---|---|
-| `catalogo_leitura` | `SELECT` em tudo do schema `catalogo` (tabelas e view) | carregador de cache |
+| `catalogo_leitura` | `SELECT` em tudo do schema `catalogo` (tabelas e view), **exceto `chave_idempotencia`** (sem acesso) | carregador de cache |
 | `catalogo_escrita` | `SELECT`, `INSERT`, `DELETE` e `UPDATE` **por coluna**, sem DDL | aplicação de administração |
 
 O `UPDATE` da role de escrita é concedido tabela a tabela e **nunca inclui `data_hora_criacao`**; em `modelo` também não inclui
 `id_modelo` nem `versao`. **Tabela nova do schema precisa ganhar a sua lista de colunas em `v1.0.06`**, senão a escrita recebe
-`permission denied`. Nenhuma das roles é dona dos objetos: migrations e DDL ficam com o superusuário.
+`permission denied`. Exceção: `chave_idempotencia` (v1.0.08) recebe os grants na própria migration (`UPDATE` só em `status_http`,
+`location`, `corpo_resposta`; `REVOKE ALL` da leitura). A escrita não tem `UPDATE (situacao)` nos templates. Nenhuma das roles é dona dos objetos: migrations e DDL ficam com o superusuário.
 
 ## Timezone
 
@@ -282,9 +298,11 @@ v1.0.04.-cria-tabela-modelo.sql                   modelo e view vw_modelo_comple
 v1.0.05.-triggers-imutabilidade-e-publicacao.sql  triggers de regra de negócio
 v1.0.06.-roles-privilegio-minimo.sh               roles e privilégios por coluna
 v1.0.07.-seed-modelo-exemplo.sql                  seed de inspeção
+v1.0.08.-situacao-template-rascunho-sem-partes.sql situação do template, rascunho sem partes, unicidade deferida, view com LEFT JOIN, chave_idempotencia
 ```
 
-Como o init só roda com volume vazio, editar uma migration exige `down -v` + `up`. Rollback: `down -v`.
+Como o init só roda com volume vazio, editar uma migration **ou receber uma nova (ex.: v1.0.08)** exige `down -v` + `up`: um volume
+antigo não executa a migration nova. A v1.0.08 roda depois do seed (ordem alfabética) e faz o backfill sobre ele. Rollback: `down -v`.
 Flyway/Liquibase ficam para quando existir uma aplicação (a partir daí, só migrations incrementais).
 
 ## Volumes

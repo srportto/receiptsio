@@ -9,7 +9,10 @@ API somente leitura do catálogo de modelos de comprovante, para a tela web de a
 | Operação | Rota | Observação |
 |---|---|---|
 | Listar | `GET /modelos` | filtros opcionais `situacao`, `idModelo`, `versao`; paginação `page` (a partir de 1) e `size` (padrão 20, máx. 100) |
-| Detalhar | `GET /modelos/{idModelo}/versoes/{versao}` | modelo + campos estruturais e variáveis |
+| Detalhar | `GET /modelos/{idModelo}/versoes/{versao}` | modelo + templates estrutural e variável, cada um com `situacao` (`RASCUNHO`/`PUBLICADO`) e campos; o template é `null` em modelo `RASCUNHO` que ainda não o tem |
 
 Resposta de listagem: `{ items: [...], pagination: { page, size, totalElements, totalPages } }`.
 Erros: `application/problem+json` (RFC 9457): 400, 404, 500, 503.
+
+**Mudança incompatível (v1.0.08 / change `gestao-comprovantescommand`):** `templateEstrutural` e `templateVariavel`
+passaram a aceitar `null` e ganharam `situacao`. Consumidores devem tratar template ausente.

@@ -1,0 +1,215 @@
+package br.com.srportto.gestaocomprovantescommand.infrastructure.web;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * Requirements "Criar template", "Alterar template estrutural enquanto rascunho", "Correlacionar campos com template
+ * enquanto rascunho", "Consultar recurso editável" e "Concorrência otimista nas alterações".
+ */
+class TemplatesApiTest extends ApiTest {
+
+    private static List<String> camposPorOrdem(JsonNode template) {
+        var nomes = new ArrayList<String>();
+        template.get("campos").forEach(c -> nomes.add(c.get("nomeCampo").asString() + ":"
+                + (c.get("posicaoIndexador").isNull() ? "-" : c.get("posicaoIndexador").asString())));
+        return nomes;
+    }
+
+    @Test
+    @DisplayName("Template estrutural novo: 201, RASCUNHO, campos vazio, Location e ETag")
+    void criarEstrutural() {
+        var resposta = api.post("/templates-estruturais", "{\"nome\":\"Estrutura DOC v1\"}", comChave()).status(201)
+                .cumpreContrato("TemplateEstrutural");
+        var json = resposta.json();
+        assertEquals("/templates-estruturais/" + json.get("idTemplate").asString(), resposta.cabecalho("Location"));
+        assertEquals("\"0\"", resposta.etag());
+        assertEquals("RASCUNHO", json.get("situacao").asString());
+        assertTrue(json.get("campos").isEmpty());
+    }
+
+    @Test
+    @DisplayName("Template variável novo sem descrição: 201 com descricao nula")
+    void criarVariavel() {
+        var json = api.post("/templates-variaveis", "{\"nome\":\"Variáveis DOC v1\"}", comChave()).status(201)
+                .cumpreContrato("TemplateVariavel").json();
+        assertTrue(json.get("descricao").isNull());
+    }
+
+    @Test
+    @DisplayName("Nome em branco: 400 apontando nome")
+    void nomeEmBranco() {
+        assertEquals(List.of("nome"), api.post("/templates-estruturais", "{\"nome\":\"   \"}", comChave())
+                .status(400).cumpreContrato("ProblemDetails").parametros());
+    }
+
+    @Test
+    @DisplayName("Renomear rascunho com o ETag atual: 200, novo nome e novo ETag")
+    void renomear() {
+        String id = criarEstrutural("Estrutura renomear");
+        String etag = etagEstrutural(id);
+        var resposta = api.patch("/templates-estruturais/" + id, "{\"nome\":\"Estrutura renomeada\",\"descricao\":null}",
+                ifMatch(etag)).status(200).cumpreContrato("TemplateEstrutural");
+        assertEquals("Estrutura renomeada", resposta.json().get("nome").asString());
+        assertNotEquals(etag, resposta.etag());
+    }
+
+    @Test
+    @DisplayName("Renomear template publicado (estrutural do COMPTED v1): 409, crie outro template")
+    void renomearPublicado() {
+        String id = templateEstruturalDe("COMPTED", 1);
+        api.patch("/templates-estruturais/" + id, "{\"nome\":\"x\"}", ifMatch(etagEstrutural(id))).status(409)
+                .cumpreContrato("ProblemDetails").semDetalhesInternos();
+    }
+
+    @Test
+    @DisplayName("Incluir três campos num template vazio: 200, ordem crescente, novo ETag")
+    void incluirCampos() {
+        String id = criarEstrutural("Estrutura incluir");
+        String etag = etagEstrutural(id);
+        var resposta = api.put("/templates-estruturais/" + id + "/campos", lista(item("valor", 3, false, null),
+                item("id_transacao", 1, false, 1), item("data_hora_transacao", 2, false, null)), ifMatch(etag))
+                .status(200).cumpreContrato("TemplateEstrutural");
+        assertEquals(List.of("id_transacao:1", "data_hora_transacao:-", "valor:-"), camposPorOrdem(resposta.json()));
+        assertNotEquals(etag, resposta.etag());
+    }
+
+    @Test
+    @DisplayName("Trocar ordens e indexadores entre dois campos numa só chamada: 200 com a troca")
+    void trocarOrdemEIndexadores() {
+        String id = criarEstrutural("Estrutura troca");
+        String etag = api.put("/templates-estruturais/" + id + "/campos", lista(item("id_transacao", 1, false, 1),
+                item("chave_pix_recebedor", 2, false, 2)), ifMatch(etagEstrutural(id))).status(200).etag();
+        var resposta = api.put("/templates-estruturais/" + id + "/campos", lista(item("id_transacao", 2, false, 2),
+                item("chave_pix_recebedor", 1, false, 1)), ifMatch(etag)).status(200)
+                .cumpreContrato("TemplateEstrutural");
+        assertEquals(List.of("chave_pix_recebedor:1", "id_transacao:2"), camposPorOrdem(resposta.json()));
+    }
+
+    @Test
+    @DisplayName("Retirar campo da lista: 200 e o campo deixa o template")
+    void retirarCampo() {
+        String id = criarEstrutural("Estrutura retirar");
+        String etag = api.put("/templates-estruturais/" + id + "/campos", lista(item("id_transacao", 1, false, 1),
+                item("valor", 2, false, null)), ifMatch(etagEstrutural(id))).status(200).etag();
+        var resposta = api.put("/templates-estruturais/" + id + "/campos", lista(item("id_transacao", 1, false, 1)),
+                ifMatch(etag)).status(200).cumpreContrato("TemplateEstrutural");
+        assertEquals(List.of("id_transacao:1"), camposPorOrdem(resposta.json()));
+    }
+
+    @Test
+    @DisplayName("Ordem repetida e campo repetido: 400 apontando os itens")
+    void repetidos() {
+        String id = criarEstrutural("Estrutura repetidos");
+        String etag = etagEstrutural(id);
+        assertEquals(List.of("campos[0].ordem", "campos[1].ordem"), api.put("/templates-estruturais/" + id
+                + "/campos", lista(item("valor", 3, false, null), item("id_transacao", 3, false, null)), ifMatch(etag))
+                .status(400).cumpreContrato("ProblemDetails").parametros());
+        assertEquals(List.of("campos[0].idCampo", "campos[1].idCampo"), api.put("/templates-estruturais/" + id
+                + "/campos", lista(item("valor", 1, false, null), item("valor", 2, false, null)), ifMatch(etag))
+                .status(400).cumpreContrato("ProblemDetails").parametros());
+    }
+
+    @Test
+    @DisplayName("Indexador que aceita nulo: 400 apontando o item")
+    void indexadorAceitaNulo() {
+        String id = criarEstrutural("Estrutura indexador nulo");
+        assertEquals(List.of("campos[0].aceitaNuloVazio"), api.put("/templates-estruturais/" + id + "/campos",
+                lista(item("id_transacao", 1, true, 1)), ifMatch(etagEstrutural(id))).status(400)
+                .cumpreContrato("ProblemDetails").parametros());
+    }
+
+    @Test
+    @DisplayName("Indexador no template variável: 400 apontando o item")
+    void indexadorNoVariavel() {
+        String id = criarVariavel("Variáveis indexador");
+        String etag = api.get("/templates-variaveis/" + id).status(200).etag();
+        assertEquals(List.of("campos[0].posicaoIndexador"), api.put("/templates-variaveis/" + id + "/campos",
+                lista(item("valor", 1, false, 1)), ifMatch(etag)).status(400).cumpreContrato("ProblemDetails")
+                .parametros());
+    }
+
+    @Test
+    @DisplayName("Campo inexistente: 422 apontando o item e nenhuma associação muda")
+    void campoInexistente() {
+        String id = criarEstrutural("Estrutura campo inexistente");
+        String etag = api.put("/templates-estruturais/" + id + "/campos", lista(item("valor", 1, false, null)),
+                ifMatch(etagEstrutural(id))).status(200).etag();
+        var resposta = api.put("/templates-estruturais/" + id + "/campos", lista(item("valor", 1, false, null),
+                "{\"idCampo\":9999999,\"ordem\":2,\"aceitaNuloVazio\":true}"), ifMatch(etag)).status(422)
+                .cumpreContrato("ProblemDetails");
+        assertEquals(List.of("campos[1].idCampo"), resposta.parametros());
+        var atual = api.get("/templates-estruturais/" + id).status(200);
+        assertEquals(etag, atual.etag());
+        assertEquals(List.of("valor:-"), camposPorOrdem(atual.json()));
+    }
+
+    @Test
+    @DisplayName("Lista no template variável publicado (COMPPIX v2): 409 e nada muda")
+    void variavelPublicado() {
+        String id = templateVariavelDe("COMPPIX", 2);
+        var antes = api.get("/templates-variaveis/" + id).status(200).cumpreContrato("TemplateVariavel");
+        api.put("/templates-variaveis/" + id + "/campos", lista(item("valor", 1, false, null)), ifMatch(antes.etag()))
+                .status(409).cumpreContrato("ProblemDetails").semDetalhesInternos();
+        assertEquals(antes.corpo(), api.get("/templates-variaveis/" + id).status(200).corpo());
+    }
+
+    @Test
+    @DisplayName("Mesmo campo no template estrutural e no variável: as duas operações são aceitas")
+    void mesmoCampoNosDois() {
+        String te = criarEstrutural("Estrutura mesmo campo");
+        String tv = criarVariavel("Variáveis mesmo campo");
+        api.put("/templates-estruturais/" + te + "/campos", lista(item("data_hora_transacao", 1, false, null)),
+                ifMatch(etagEstrutural(te))).status(200).cumpreContrato("TemplateEstrutural");
+        api.put("/templates-variaveis/" + tv + "/campos", lista(item("data_hora_transacao", 1, false, null)),
+                ifMatch(api.get("/templates-variaveis/" + tv).etag())).status(200).cumpreContrato("TemplateVariavel");
+    }
+
+    @Test
+    @DisplayName("Consultar o template estrutural do COMPPIX v3: 200, RASCUNHO, campos em ordem e ETag")
+    void consultarSeed() {
+        var resposta = api.get("/templates-estruturais/" + templateEstruturalDe("COMPPIX", 3)).status(200)
+                .cumpreContrato("TemplateEstrutural");
+        resposta.etag();
+        assertEquals("RASCUNHO", resposta.json().get("situacao").asString());
+        int anterior = 0;
+        for (JsonNode campo : resposta.json().get("campos")) {
+            assertTrue(campo.get("ordem").asInt() > anterior);
+            anterior = campo.get("ordem").asInt();
+        }
+    }
+
+    @Test
+    @DisplayName("Consultar UUID de template inexistente: 404")
+    void consultarInexistente() {
+        api.get("/templates-estruturais/" + UUID.randomUUID()).status(404).cumpreContrato("ProblemDetails");
+        api.get("/templates-variaveis/" + UUID.randomUUID()).status(404).cumpreContrato("ProblemDetails");
+    }
+
+    @Test
+    @DisplayName("Dois clientes leem; o segundo altera com o ETag antigo: 412 e a alteração do primeiro permanece")
+    void versaoDesatualizada() {
+        String id = criarEstrutural("Estrutura concorrência");
+        String etagLido = etagEstrutural(id);
+        api.patch("/templates-estruturais/" + id, "{\"nome\":\"Primeiro\"}", ifMatch(etagLido)).status(200);
+        api.patch("/templates-estruturais/" + id, "{\"nome\":\"Segundo\"}", ifMatch(etagLido)).status(412)
+                .cumpreContrato("ProblemDetails");
+        assertEquals("Primeiro", api.get("/templates-estruturais/" + id).json().get("nome").asString());
+    }
+
+    @Test
+    @DisplayName("PUT de campos sem If-Match: 428")
+    void semIfMatch() {
+        String id = criarEstrutural("Estrutura sem if-match");
+        api.put("/templates-estruturais/" + id + "/campos", lista(), java.util.Map.of()).status(428)
+                .cumpreContrato("ProblemDetails");
+    }
+}

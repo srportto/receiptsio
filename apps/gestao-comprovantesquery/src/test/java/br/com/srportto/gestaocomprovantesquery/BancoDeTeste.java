@@ -7,6 +7,8 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Duration;
+import javax.sql.DataSource;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.BindMode;
@@ -35,8 +37,17 @@ public final class BancoDeTeste {
     private static final GenericContainer<?> CONTAINER;
 
     static {
+        CONTAINER = novoContainer();
+        CONTAINER.start();
+    }
+
+    /**
+     * Contêiner novo (ainda não iniciado) com a imagem, as roles e as migrations do catálogo. O compartilhado usa
+     * este; teste que derruba o banco cria o seu próprio para não afetar as outras classes.
+     */
+    public static GenericContainer<?> novoContainer() {
         exigirImagem();
-        CONTAINER = new GenericContainer<>(IMAGEM)
+        return new GenericContainer<>(IMAGEM)
                 .withEnv("POSTGRES_DB", BANCO)
                 .withEnv("POSTGRES_USER", USUARIO_ADMIN)
                 .withEnv("POSTGRES_PASSWORD", SENHA_ADMIN)
@@ -50,7 +61,6 @@ public final class BancoDeTeste {
                 // o entrypoint sobe um servidor temporário para as migrations e depois o definitivo: 2 mensagens
                 .waitingFor(Wait.forLogMessage(".*database system is ready to accept connections.*\\s", 2)
                         .withStartupTimeout(Duration.ofMinutes(3)));
-        CONTAINER.start();
     }
 
     private BancoDeTeste() {
@@ -75,14 +85,32 @@ public final class BancoDeTeste {
     }
 
     public static String urlJdbc() {
-        return "jdbc:postgresql://" + CONTAINER.getHost() + ":" + CONTAINER.getMappedPort(5432) + "/" + BANCO;
+        return urlJdbc(CONTAINER);
+    }
+
+    public static String urlJdbc(GenericContainer<?> container) {
+        return "jdbc:postgresql://" + container.getHost() + ":" + container.getMappedPort(5432) + "/" + BANCO;
     }
 
     /** Aponta a aplicação para o banco do teste, com a role de leitura (a mesma que roda em produção). */
     public static void registrar(DynamicPropertyRegistry registro) {
-        registro.add("spring.datasource.url", BancoDeTeste::urlJdbc);
+        registrar(registro, BancoDeTeste::urlJdbc);
+    }
+
+    /** Idem, para um contêiner próprio do teste. */
+    public static void registrar(DynamicPropertyRegistry registro, GenericContainer<?> container) {
+        registrar(registro, () -> urlJdbc(container));
+    }
+
+    private static void registrar(DynamicPropertyRegistry registro, java.util.function.Supplier<Object> url) {
+        registro.add("spring.datasource.url", url);
         registro.add("spring.datasource.username", () -> "catalogo_leitura");
         registro.add("spring.datasource.password", () -> SENHA_LEITURA);
+    }
+
+    /** DataSource simples (sem pool) com a role de leitura, para montar o adaptador fora do contexto Spring. */
+    public static DataSource dataSourceLeitura() {
+        return new DriverManagerDataSource(urlJdbc(), "catalogo_leitura", SENHA_LEITURA);
     }
 
     /** Conexão de superusuário, para travar tabelas e conferir contagens fora da aplicação. */

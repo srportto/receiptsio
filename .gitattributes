@@ -1,2 +1,4 @@
 /mvnw text eol=lf
 *.cmd text eol=crlf
+# scripts de shell rodam dentro do container Linux: CRLF quebra a execução (exit 127)
+*.sh text eol=lf

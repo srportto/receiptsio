@@ -60,6 +60,9 @@ Nada de `springdoc`/`swagger-annotations`. Um teste de contrato carrega `docs/co
 |---|---|---|---|
 | Pool Hikari | máx. 10 conexões por instância, `connectionTimeout` 2 s | o catálogo é pequeno; somar réplicas × 10 contra o `max_connections` do banco | 503 + `Retry-After` |
 | Consulta | `queryTimeout` 5 s | evitar que uma listagem pesada segure conexão | 503, conexão devolvida |
+| Leitura inteira (transação) | 5 s no total, igual ao `queryTimeout` (o Spring usa o restante da transação no lugar do `queryTimeout`) | a listagem faz duas consultas; sem prazo total seguraria a conexão por até 10 s | 503, conexão devolvida |
+
+A espera pelo pool (2 s) fica fora do prazo da transação: o pior caso por requisição é de cerca de 7 s.
 | `size` | 100 | limitar memória e custo por resposta | 400 |
 | Corpo da resposta | no máximo 100 resumos ou 1 detalhe | derivado do teto acima | n/a |
 
@@ -69,7 +72,7 @@ Sem fila, sem retry interno e sem cache: leitura idempotente e barata; o cliente
 `@RestControllerAdvice` mapeia: parâmetro inválido → 400 com `errors[]`; modelo ausente → 404; método não suportado → 405; banco indisponível/timeout/pool → 503 com `Retry-After`; resto → 500 genérico, com o detalhe só no log. Nenhuma resposta traz SQL, tabela, stack ou credencial.
 
 ### D10. Configuração e subida
-Host, porta, nome do banco, usuário e senha vêm do ambiente (mesmo `.env` da raiz: `DB_NAME`, `DB_PORT`, `DB_CATALOGO_LEITURA_PASSWORD`; usuário fixo `catalogo_leitura` por ser nome de role do catálogo). Perfil local aponta para `localhost:${DB_PORT}`. Senha ausente falha na subida nomeando a variável. `GET /disponibilidade` (rota do catálogo) verifica o banco.
+Host, porta, nome do banco, usuário e senha vêm do ambiente (mesmo `.env` da raiz: `DB_NAME`, `DB_PORT`, `DB_CATALOGO_LEITURA_PASSWORD`; usuário fixo `catalogo_leitura` por ser nome de role do catálogo). Sem perfil dedicado: o padrão `DB_HOST=localhost` aponta para `localhost:${DB_PORT}` com o `.env` da raiz. Senha ausente falha na subida nomeando a variável. `GET /disponibilidade` (rota do catálogo) verifica o banco.
 
 ### D11. Testes (prova)
 Teste de integração com **Testcontainers** sobre a imagem `postgres18-receiptsio-extras-partman_cron_vector:1.0` (as migrations criam `pg_cron`/`pg_partman`/`vector` e exigem `shared_preload_libraries`), montando `infra/local/postgres/migrations` em `docker-entrypoint-initdb.d`, como o compose faz. Isso exercita o seed real e a role real. Testes de unidade para os tipos de domínio e para o caso de uso (porta simulada). A imagem precisa existir localmente (`docker compose ... build`); a ausência vira falha clara do teste, não ignorada.
@@ -86,7 +89,7 @@ Teste de integração com **Testcontainers** sobre a imagem `postgres18-receipts
 
 ## Migration Plan
 
-Aplicação nova, sem migração de dados. Subida: banco local de pé (`docker compose`), `.env` preenchido, `mvn spring-boot:run` (perfil local). Rollback: parar a aplicação; nada no banco muda.
+Aplicação nova, sem migração de dados. Subida: banco local de pé (`docker compose`), `.env` preenchido, `mvn spring-boot:run` (padrão `DB_HOST=localhost` e `.env` da raiz). Rollback: parar a aplicação; nada no banco muda.
 
 ## Open Questions
 

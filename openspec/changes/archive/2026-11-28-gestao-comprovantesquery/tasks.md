@@ -36,4 +36,4 @@
 
 ## 7. Auditoria
 
-- [ ] 7.1 Auditoria do `java-revisor` (modo `auditoria`) sobre `apps/gestao-comprovantesquery`, com veredicto APROVADO. Prova: relatório do agent; pendências corrigidas e a auditoria repetida até APROVADO.
+- [x] 7.1 Auditoria do `java-revisor` (modo `auditoria`) sobre `apps/gestao-comprovantesquery`, com veredicto APROVADO. Prova: relatório do agent; pendências corrigidas e a auditoria repetida até APROVADO.

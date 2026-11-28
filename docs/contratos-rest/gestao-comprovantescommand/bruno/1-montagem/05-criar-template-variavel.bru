@@ -1,0 +1,35 @@
+meta {
+  name: Criar template variável (201)
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/templates-variaveis
+  body: json
+  auth: none
+}
+
+headers {
+  Idempotency-Key: {{chaveTemplateVariavel}}
+}
+
+body:json {
+  {
+    "nome": "Variáveis DOC {{sufixo}}"
+  }
+}
+
+script:post-response {
+  bru.setVar("idTemplateVariavel", res.body.idTemplate);
+  bru.setVar("etagTemplateVariavel", res.headers["etag"]);
+}
+
+tests {
+  test("201 em RASCUNHO com descricao nula", function () {
+    expect(res.status).to.equal(201);
+    expect(res.body.situacao).to.equal("RASCUNHO");
+    expect(res.body.descricao).to.equal(null);
+    expect(res.headers["etag"]).to.match(/^"[0-9]+"$/);
+  });
+}

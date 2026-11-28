@@ -1,0 +1,18 @@
+meta {
+  name: Consultar modelo (200 + ETag)
+  type: http
+  seq: 9
+}
+
+get {
+  url: {{baseUrl}}/modelos/{{idModeloNovo}}/versoes/1
+  body: none
+  auth: none
+}
+
+tests {
+  test("200 com o mesmo ETag da criação", function () {
+    expect(res.status).to.equal(200);
+    expect(res.headers["etag"]).to.equal(bru.getVar("etagModelo"));
+  });
+}

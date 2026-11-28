@@ -1,0 +1,37 @@
+meta {
+  name: Criar template estrutural (201)
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/templates-estruturais
+  body: json
+  auth: none
+}
+
+headers {
+  Idempotency-Key: {{chaveTemplateEstrutural}}
+}
+
+body:json {
+  {
+    "nome": "Estrutura DOC {{sufixo}}",
+    "descricao": "Campos obrigatórios do comprovante de DOC"
+  }
+}
+
+script:post-response {
+  bru.setVar("idTemplateEstrutural", res.body.idTemplate);
+  bru.setVar("etagTemplateEstrutural", res.headers["etag"]);
+}
+
+tests {
+  test("201 em RASCUNHO, sem campos, com Location e ETag", function () {
+    expect(res.status).to.equal(201);
+    expect(res.body.situacao).to.equal("RASCUNHO");
+    expect(res.body.campos).to.have.lengthOf(0);
+    expect(res.headers["location"]).to.equal("/templates-estruturais/" + res.body.idTemplate);
+    expect(res.headers["etag"]).to.match(/^"[0-9]+"$/);
+  });
+}

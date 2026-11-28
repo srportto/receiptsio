@@ -1,0 +1,62 @@
+# API de edição do catálogo. Tudo que varia por ambiente vem do ambiente (.env da raiz), sem valor fixo aqui.
+spring:
+  application:
+    name: gestao-comprovantescommand
+  lifecycle:
+    timeout-per-shutdown-phase: 30s   # graceful shutdown: termina requisições em voo antes de encerrar
+  datasource:
+    # Host e porta têm padrão local; nome do banco e senha são obrigatórios (placeholder sem padrão).
+    # VerificaConfiguracaoBanco derruba a subida nomeando a variável ausente, sem imprimir valores.
+    # options: limites por sessão (design D8). statement_timeout 5 s: nenhuma operação deveria passar disso;
+    # lock_timeout 2 s: FOR SHARE dos triggers, linha travada ou chave de idempotência em uso viram 503 rápido.
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME}?options=-c%20statement_timeout=5000%20-c%20lock_timeout=2000
+    # Role de privilégio mínimo: só INSERT/DELETE e UPDATE coluna a coluna no catálogo (design D7)
+    username: catalogo_escrita
+    password: ${DB_CATALOGO_ESCRITA_PASSWORD}
+    hikari:
+      maximum-pool-size: 5         # escrita administrativa; somar com a query (10/réplica) contra max_connections (D8)
+      connection-timeout: 2000     # ms; pool esgotado vira 503 em até 2 s
+      initialization-fail-timeout: -1   # a aplicação sobe sem o banco; a falta dele vira 503 por requisição
+  jpa:
+    open-in-view: false            # sem sessão aberta até a view: lazy loading fora da transação falha cedo
+    hibernate:
+      ddl-auto: none               # o schema é das migrations (infra/local/postgres/migrations), nunca do Hibernate
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        # sem consultar metadados JDBC na subida: o contexto sobe mesmo com o banco fora do ar
+        boot.allow_jdbc_metadata_access: false
+
+server:
+  port: ${SERVER_PORT:9081}   # 9080 é da query; 8080 cai em faixa reservada do Windows em algumas máquinas
+  shutdown: graceful
+  max-http-request-header-size: 16KB
+
+app:
+  http:
+    limite-corpo: 64KB   # lista de 200 associações cabe com folga; acima disso, 413 (design D8)
+
+# Logs estruturados (JSON, uma linha por evento)
+logging:
+  structured:
+    format:
+      console: logstash
+  level:
+    root: INFO
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info
+  endpoint:
+    health:
+      probes:
+        enabled: true        # liveness/readiness também fora do Kubernetes
+      group:
+        liveness:
+          include: livenessState    # só o processo
+        readiness:
+          include: readinessState   # banco compartilhado fica fora: a falta dele não tira a réplica do ar
+        dependencias:
+          include: db               # estado do banco, para diagnóstico (GET /actuator/health/dependencias)

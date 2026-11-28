@@ -1,0 +1,18 @@
+meta {
+  name: Consultar template inexistente (404)
+  type: http
+  seq: 10
+}
+
+get {
+  url: {{baseUrl}}/templates-estruturais/019ac9a0-0000-7000-8000-000000000000
+  body: none
+  auth: none
+}
+
+tests {
+  test("404 Problem Details", function () {
+    expect(res.status).to.equal(404);
+    expect(res.headers["content-type"]).to.contain("application/problem+json");
+  });
+}

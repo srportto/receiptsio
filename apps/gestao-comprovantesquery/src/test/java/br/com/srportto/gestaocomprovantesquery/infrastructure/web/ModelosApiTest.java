@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import br.com.srportto.gestaocomprovantesquery.BancoDeTeste;
 import br.com.srportto.gestaocomprovantesquery.ClienteApi;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -180,6 +181,8 @@ class ModelosApiTest {
         assertEquals(List.of(1, 2, 3, 4, 5), posicoes);
         assertEquals(ordens.stream().sorted().toList(), ordens);
         assertTrue(corpo.get("templateVariavel").get("campos").isArray());
+        assertEquals("PUBLICADO", corpo.get("templateEstrutural").get("situacao").asString());
+        assertEquals("PUBLICADO", corpo.get("templateVariavel").get("situacao").asString());
     }
 
     @Test
@@ -187,8 +190,28 @@ class ModelosApiTest {
     void detalheRascunho() {
         var corpo = api.get("/modelos/COMPBOL/versoes/2").status(200).cumpreContrato("ModeloDetalhe").json();
         assertEquals("RASCUNHO", corpo.get("situacao").asString());
+        assertEquals("RASCUNHO", corpo.get("templateEstrutural").get("situacao").asString());
+        assertEquals("RASCUNHO", corpo.get("templateVariavel").get("situacao").asString());
         for (JsonNode campo : corpo.get("templateEstrutural").get("campos")) {
             assertFalse(campo.get("posicaoIndexador").isInt() && campo.get("posicaoIndexador").asInt() == 1);
+        }
+    }
+
+    @Test
+    @DisplayName("Rascunho sem templates: 200 com templateEstrutural e templateVariavel nulos, dentro do contrato")
+    void detalheRascunhoSemTemplates() throws SQLException {
+        // Inserido pelo superusuário (a aplicação só lê) e removido no fim: as contagens de listagem assumem só o seed.
+        try (var conexao = BancoDeTeste.conexaoAdmin(); var st = conexao.createStatement()) {
+            st.executeUpdate("INSERT INTO catalogo.modelo (id_modelo, versao, descricao, situacao) "
+                    + "VALUES ('COMPTST', 1, 'Rascunho sem partes', 'RASCUNHO')");
+            try {
+                var corpo = api.get("/modelos/COMPTST/versoes/1").status(200).cumpreContrato("ModeloDetalhe").json();
+                assertEquals("RASCUNHO", corpo.get("situacao").asString());
+                assertTrue(corpo.get("templateEstrutural").isNull());
+                assertTrue(corpo.get("templateVariavel").isNull());
+            } finally {
+                st.executeUpdate("DELETE FROM catalogo.modelo WHERE id_modelo = 'COMPTST'");
+            }
         }
     }
 

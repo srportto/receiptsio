@@ -1,0 +1,30 @@
+meta {
+  name: Substituir campos de template publicado (409)
+  type: http
+  seq: 6
+}
+
+put {
+  url: {{baseUrl}}/templates-estruturais/{{idTemplatePublicado}}/campos
+  body: json
+  auth: none
+}
+
+headers {
+  If-Match: {{etagTemplatePublicado}}
+}
+
+body:json {
+  {
+    "campos": [
+      { "idCampo": 1, "ordem": 1, "aceitaNuloVazio": false, "posicaoIndexador": 1 }
+    ]
+  }
+}
+
+tests {
+  test("409 Problem Details", function () {
+    expect(res.status).to.equal(409);
+    expect(res.headers["content-type"]).to.contain("application/problem+json");
+  });
+}

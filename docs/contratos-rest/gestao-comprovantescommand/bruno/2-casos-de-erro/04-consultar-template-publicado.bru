@@ -1,0 +1,22 @@
+meta {
+  name: Consultar template publicado do seed (200)
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/templates-estruturais/{{idTemplatePublicado}}
+  body: none
+  auth: none
+}
+
+script:post-response {
+  bru.setVar("etagTemplatePublicado", res.headers["etag"]);
+}
+
+tests {
+  test("template do COMPTED v1 está PUBLICADO", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.situacao).to.equal("PUBLICADO");
+  });
+}

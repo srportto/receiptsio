@@ -1,0 +1,30 @@
+meta {
+  name: Criar modelo já existente - COMPPIX v2 (409)
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{baseUrl}}/modelos
+  body: json
+  auth: none
+}
+
+headers {
+  Idempotency-Key: comppix-v2-{{sufixo}}
+}
+
+body:json {
+  {
+    "idModelo": "COMPPIX",
+    "versao": 2,
+    "descricao": "Tentativa de recriar a versão vigente"
+  }
+}
+
+tests {
+  test("409 Problem Details", function () {
+    expect(res.status).to.equal(409);
+    expect(res.headers["content-type"]).to.contain("application/problem+json");
+  });
+}

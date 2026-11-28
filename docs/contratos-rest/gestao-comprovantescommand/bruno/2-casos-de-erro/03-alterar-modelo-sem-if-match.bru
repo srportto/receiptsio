@@ -1,0 +1,28 @@
+meta {
+  name: Alterar modelo sem If-Match (428)
+  type: http
+  seq: 3
+}
+
+patch {
+  url: {{baseUrl}}/modelos/{{idModeloNovo}}/versoes/1
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/merge-patch+json
+}
+
+body:json {
+  {
+    "descricao": "Sem If-Match"
+  }
+}
+
+tests {
+  test("428 Problem Details", function () {
+    expect(res.status).to.equal(428);
+    expect(res.headers["content-type"]).to.contain("application/problem+json");
+  });
+}

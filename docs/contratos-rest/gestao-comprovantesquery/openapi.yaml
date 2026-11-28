@@ -109,12 +109,25 @@ paths:
                     templateEstrutural:
                       idTemplate: 0190a1b2-0000-7000-8000-000000000001
                       nome: Estrutura BOLETO v2
+                      situacao: RASCUNHO
                       campos:
                         - { idCampo: 12, nomeCampo: linha_digitavel, tipoDado: TEXTO, ordem: 1, aceitaNuloVazio: false, posicaoIndexador: 2, descricaoCampoTemplate: null, descricaoBase: Linha digitável do boleto, descricaoEfetiva: Linha digitável do boleto }
                     templateVariavel:
                       idTemplate: 0190a1b2-0000-7000-8000-000000000002
                       nome: Variável BOLETO v2
+                      situacao: RASCUNHO
                       campos: []
+                rascunho-sem-templates:
+                  summary: Rascunho criado ainda sem templates
+                  value:
+                    idModelo: COMPDOC
+                    versao: 1
+                    descricao: Comprovante de DOC (em montagem)
+                    situacao: RASCUNHO
+                    dataHoraCriacao: '2026-11-28T10:00:00-03:00'
+                    dataHoraAtualizacao: '2026-11-28T10:00:00-03:00'
+                    templateEstrutural: null
+                    templateVariavel: null
         '400': { $ref: '#/components/responses/RequisicaoInvalida' }
         '404': { $ref: '#/components/responses/NaoEncontrado' }
         '500': { $ref: '#/components/responses/ErroInterno' }
@@ -181,7 +194,7 @@ components:
           description: Posição do indexador (1 a 5). Nulo quando o campo não é indexador.
         descricaoCampoTemplate: { type: [string, 'null'], description: Descrição própria do campo neste template. }
         descricaoBase: { type: [string, 'null'], description: Descrição padrão do campo. }
-        descricaoEfetiva: { type: [string, 'null'], description: descricaoCampoTemplate, ou descricaoBase quando aquela é nula. }
+        descricaoEfetiva: { type: [string, 'null'], description: 'descricaoCampoTemplate, ou descricaoBase quando aquela é nula.' }
 
     CampoVariavel:
       type: object
@@ -196,22 +209,31 @@ components:
         descricaoBase: { type: [string, 'null'] }
         descricaoEfetiva: { type: [string, 'null'] }
 
+    SituacaoTemplate:
+      type: string
+      enum: [RASCUNHO, PUBLICADO]
+      description: RASCUNHO = editável; PUBLICADO = compõe ou compôs uma versão publicada e é imutável.
+
     TemplateEstrutural:
-      type: object
-      required: [idTemplate, nome, campos]
+      type: [object, 'null']
+      description: Nulo enquanto o modelo RASCUNHO ainda não tem template estrutural.
+      required: [idTemplate, nome, situacao, campos]
       properties:
         idTemplate: { type: string, format: uuid }
         nome: { type: string }
+        situacao: { $ref: '#/components/schemas/SituacaoTemplate' }
         campos:
           type: array
           items: { $ref: '#/components/schemas/CampoEstrutural' }
 
     TemplateVariavel:
-      type: object
-      required: [idTemplate, nome, campos]
+      type: [object, 'null']
+      description: Nulo enquanto o modelo RASCUNHO ainda não tem template variável.
+      required: [idTemplate, nome, situacao, campos]
       properties:
         idTemplate: { type: string, format: uuid }
         nome: { type: string }
+        situacao: { $ref: '#/components/schemas/SituacaoTemplate' }
         campos:
           type: array
           items: { $ref: '#/components/schemas/CampoVariavel' }

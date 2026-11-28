@@ -1,7 +1,7 @@
 # Sumário de Implementação: Catálogo de Modelos de Comprovante (PostgreSQL local)
 
 **Repositório:** receiptsio · **Banco:** PostgreSQL 18 em Docker (`infra/local/postgres`)
-**Estado:** ✅ catálogo implementado, corrigido e comprovado; API de consulta `gestao-comprovantesquery` implementada (2026-11-22)
+**Estado:** ✅ catálogo implementado, corrigido e comprovado; API de consulta `gestao-comprovantesquery` (2026-11-22, auditada e arquivada em 2026-11-28); API de escrita `gestao-comprovantescommand` e migration `v1.0.08` (2026-11-28)
 
 Duas changes OpenSpec construíram o catálogo. A segunda existe porque a primeira foi arquivada com todas as tarefas marcadas, mas um banco que **não subia** (validação real em 2026-11-22).
 
@@ -17,7 +17,8 @@ A explicação do modelo e a aderência ao `docs/` estão em `infra/local/postgr
 ## 1. Estado atual do catálogo
 
 - **Schema `catalogo`:** `campo`, `template_estrutural`, `template_estrutural_campo`, `template_variavel`, `template_variavel_campo`, `modelo` e a view `vw_modelo_completo` (fonte de carga do cache).
-- **8 migrations** (`v1.0.00` … `v1.0.07`), aplicadas pelo entrypoint do Docker na primeira subida.
+- **9 migrations** (`v1.0.00` … `v1.0.08`), aplicadas pelo entrypoint do Docker na primeira subida.
+- **Situação do template (`v1.0.08`):** `RASCUNHO` | `PUBLICADO`, com backfill a partir dos modelos publicados; modelo `RASCUNHO` pode não ter templates (`ck_modelo_publicado_com_templates`); unicidade de `ordem` e `posicao_indexador` verificada no commit (`DEFERRABLE INITIALLY DEFERRED`); view com `LEFT JOIN`; tabela `chave_idempotencia`.
 - **Lock otimista:** coluna `data_version` (não `version`) em `campo`, `template_estrutural`, `template_variavel` e `modelo`.
 - **Sem trigger de auditoria:** o banco só preenche `data_hora_criacao`/`data_hora_atualizacao` no INSERT (`DEFAULT now()`); a aplicação renova `data_hora_atualizacao` e `data_version` a cada UPDATE. `data_hora_criacao` é protegida por privilégio de coluna.
 - **Triggers só de regra de negócio** (versão publicada = `ATIVO`/`INATIVO`):
@@ -81,8 +82,8 @@ Cinco grupos, 18 tarefas: limpeza da infra legada e isolamento de nomes; verific
 ## 4. Arquivos
 
 ### `infra/local/postgres/`
-- `migrations/v1.0.00` … `v1.0.07` — extensões/schema/timezone; `campo`; templates estrutural e variável; `modelo` + view; triggers; roles; seed.
-- `verificar-catalogo.sql` — 75 cenários, SQLSTATE exato, falha com saída 3.
+- `migrations/v1.0.00` … `v1.0.08` — extensões/schema/timezone; `campo`; templates estrutural e variável; `modelo` + view; triggers; roles; seed; situação do template, rascunho sem partes, constraints deferidas e idempotência.
+- `verificar-catalogo.sql` — 98 cenários, SQLSTATE exato, falha com saída 3.
 - `verificar-concorrencia.sh` — publicar × editar com duas sessões reais.
 - `exemplos-queries.sql` — consultas e regras em ação, numa transação revertida.
 - `README.md`, `info_pra_run_v18.txt`, `explicacao.md` — documentação.
@@ -126,12 +127,53 @@ Java 25 + Spring Boot 4, hexagonal, `JdbcClient` com SQL explícito. Detalhes e 
   prova negativa do contrato (alterar o `openapi.yaml` derruba 9 testes de API); aplicação real contra o banco do compose lida
   pela rede com a senha da role; coleção Bruno 8/8 por runner local equivalente (o CLI do Bruno não foi executado: a instalação via
   `npx` foi negada pelo ambiente; rode `bru run modelos --env local` na pasta `bruno`).
-- **Não incluído:** `Dockerfile`/pipeline da aplicação e auditoria do agente `java-revisor` (ver pendências da change).
+- **Auditoria (2026-11-28):** `java-revisor` APROVADO após corrigir os achados (jsonb com obrigatório ausente, queda e retorno do banco
+  com pool aquecido, causa raiz no log, senha errada como 500, prazo total por leitura, validação alinhada ao contrato). Change arquivada.
+- **Ajuste da change `gestao-comprovantescommand` (BREAKING):** `templateEstrutural`/`templateVariavel` aceitam `null` (rascunho sem
+  partes) e trazem `situacao`. `mvn clean verify`: 137 testes verdes.
+- **Não incluído:** pipeline da aplicação.
 
-## 7. Próximos passos (fora de escopo)
+## 7. Aplicação de escrita: `gestao-comprovantescommand` e migration `v1.0.08` (change `gestao-comprovantescommand`)
 
-1. Aplicação Java de administração com a role `catalogo_escrita`: `@Version` em `data_version`, `@UpdateTimestamp` em `data_hora_atualizacao`, `@Column(updatable = false)` em `data_hora_criacao`, `OPTIMISTIC_FORCE_INCREMENT` no template ao editar associações e repetição da transação em `40P01`.
+API REST de **escrita** do catálogo para montar modelos em rascunho (`apps/gestao-comprovantescommand`, porta 9081). Java 25 + Spring
+Boot 4, hexagonal, Spring Data JPA (Hibernate 7), role `catalogo_escrita`. Detalhes e comandos em `apps/gestao-comprovantescommand/README.md`;
+contrato em `docs/contratos-rest/gestao-comprovantescommand/` (`openapi.yaml` + coleção Bruno).
+
+- **Rotas:** criar campo; criar e alterar modelo `RASCUNHO` (merge patch, `null` desvincula a parte); criar template estrutural e
+  variável; renomear template estrutural `RASCUNHO`; substituir a lista de campos de um template (`PUT …/campos`, atômico); GETs
+  com `ETag`. Nenhuma rota altera `situacao` (publicação é a próxima feature).
+- **Banco (`v1.0.08`):** situação do template com backfill (triggers de template desligados só durante o backfill, na mesma
+  transação); FKs de template anuláveis em rascunho; unicidade de ordem/indexador deferida para o commit; view com `LEFT JOIN` e
+  situação dos templates; `chave_idempotencia` (a role de leitura não a enxerga). Nenhum trigger novo.
+- **Concorrência:** `If-Match` obrigatório (428 sem ele, 412 desatualizado), `@Version` em `data_version`; substituir associações
+  sobe a versão do template exatamente 1 (o `OPTIMISTIC_FORCE_INCREMENT` previsto incrementava duas vezes ou devolvia `ETag`
+  atrasado — ver D2 do design).
+- **Idempotência:** `Idempotency-Key` em todo `POST`; replay devolve status, `Location`, `ETag` e corpo originais; corpo diferente → 422;
+  requisições simultâneas se serializam pela PK. Expurgo de hora em hora (> 24 h, lotes de 1000).
+- **Limites e falhas:** pool 5 (espera 2 s), `statement_timeout` 5 s, `lock_timeout` 2 s, corpo 64 KB, lista de 200 itens; lock retido,
+  pool esgotado, banco fora, deadlock e serialização → 503 com `Retry-After`; credencial recusada → 500; RFC 9457 sem vazamento.
+- **Achados da implementação:** (1) o Jackson 3 convertia número em texto mesmo com coerção escalar desligada: coerção textual
+  explícita; (2) com o banco caindo no meio da escrita, o rollback falho escondia a causa e a resposta era 500: a tradução usa a
+  falha original (503); (3) a ponta a ponta mostrou que propriedade desconhecida escondia os demais erros do 400: todos vêm juntos agora.
+- **Provas (2026-11-28):** `verificar-catalogo.sql` 98/98 e `verificar-concorrencia.sh` com saída 0 sobre volume novo;
+  `mvn clean verify` da command com 228 testes verdes (Testcontainers, role real, contrato conferido centralmente em toda resposta,
+  provas negativas de contrato e camelCase, concorrência e limites com tempos medidos: lock 503 em ~2 s, pool esgotado em ~0,5 s,
+  banco parado → 503 e volta sem reiniciar); query com 137 testes verdes; ponta a ponta com volume novo, query e command de pé:
+  30/30 requisições das duas coleções por runner equivalente (o CLI do Bruno não está instalado e o `npx` é bloqueado; rode
+  `bru run --env local` nas pastas `bruno`), terminando com a query detalhando o modelo criado pela command.
+- **Auditoria (2026-11-28):** `java-revisor` APROVADO na segunda rodada. A primeira apontou que dois `PUT …/campos` concorrentes
+  incluindo o mesmo campo davam 409 em vez de 412: a raiz do template passou a ser travada (`PESSIMISTIC_WRITE` com checagem de
+  versão) antes do diff, provado por teste determinístico com duas transações.
+- **Decisão registrada (2026-11-28) — `situacao` no INSERT de template:** a role `catalogo_escrita` tem `INSERT` na tabela inteira
+  e o banco aceitaria um template já `PUBLICADO`. Por decisão do dono do produto, **a role não muda**: a regra é tratada na
+  aplicação (o corpo de criação não aceita `situacao` e o template nasce sempre `RASCUNHO`). Toda aplicação nova que escrever no
+  catálogo, inclusive a futura publicação, deve manter essa garantia no próprio código.
+- **Pendência registrada:** `type` dos Problem Details é `about:blank` (os 409 se distinguem pelo `title`).
+
+## 8. Próximos passos (fora de escopo)
+
+1. **Publicação** (`RASCUNHO → ATIVO`, `ATIVO ↔ INATIVO`): na mesma transação e antes de mudar o modelo, marcar os templates `PUBLICADO` incrementando `data_version` (contrato herdado, D4 da change `gestao-comprovantescommand`); conceder `UPDATE (situacao)` à role de escrita.
 2. Carregador de cache (Redis/Valkey) com a role `catalogo_leitura`, lendo `vw_modelo_completo` só de versões publicadas.
 3. Emissão de comprovante (NoSQL) referenciando `(id_modelo, versao)`.
-4. CI com os dois verificadores de banco e o `mvn verify` da `gestao-comprovantesquery` (exige a imagem do banco construída).
-5. `Dockerfile` e pipeline da `gestao-comprovantesquery`.
+4. CI com os dois verificadores de banco e o `mvn verify` da query e da command (exige a imagem do banco construída).
+5. Pipeline das duas aplicações; listagem de campos e templates para a tela (query).

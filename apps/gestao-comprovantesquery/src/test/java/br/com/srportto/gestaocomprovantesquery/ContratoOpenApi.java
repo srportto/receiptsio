@@ -3,6 +3,7 @@ package br.com.srportto.gestaocomprovantesquery;
 import com.networknt.schema.Error;
 import com.networknt.schema.Schema;
 import com.networknt.schema.SchemaRegistry;
+import com.networknt.schema.SchemaRegistryConfig;
 import com.networknt.schema.SpecificationVersion;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -24,7 +25,10 @@ public final class ContratoOpenApi {
             .resolve("../../docs/contratos-rest/gestao-comprovantesquery/openapi.yaml").normalize();
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final SchemaRegistry REGISTRO = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12);
+    /** No 2020-12 o {@code format} é só anotação por padrão; aqui vira asserção (date-time, uuid, int64...). */
+    private static final SchemaRegistry REGISTRO = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12,
+            registro -> registro.schemaRegistryConfig(
+                    SchemaRegistryConfig.builder().formatAssertionsEnabled(true).build()));
     private static final String COMPONENTES = carregarComponentes();
 
     private ContratoOpenApi() {

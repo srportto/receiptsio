@@ -1,0 +1,32 @@
+meta {
+  name: Criar modelo inválido com situacao (400)
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{baseUrl}}/modelos
+  body: json
+  auth: none
+}
+
+headers {
+  Idempotency-Key: invalido-{{sufixo}}
+}
+
+body:json {
+  {
+    "idModelo": "comp pix",
+    "versao": 0,
+    "descricao": "Vários erros juntos",
+    "situacao": "ATIVO"
+  }
+}
+
+tests {
+  test("400 com todos os erros em errors[]", function () {
+    expect(res.status).to.equal(400);
+    const parametros = res.body.errors.map(e => e.parametro);
+    expect(parametros).to.include.members(["idModelo", "versao", "situacao"]);
+  });
+}

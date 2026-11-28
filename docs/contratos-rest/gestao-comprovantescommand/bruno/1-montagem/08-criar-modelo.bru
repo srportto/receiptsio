@@ -1,0 +1,39 @@
+meta {
+  name: Criar modelo com as partes (201)
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{baseUrl}}/modelos
+  body: json
+  auth: none
+}
+
+headers {
+  Idempotency-Key: {{chaveModelo}}
+}
+
+body:json {
+  {
+    "idModelo": "{{idModeloNovo}}",
+    "versao": 1,
+    "descricao": "Comprovante de DOC (v1)",
+    "idTemplateEstrutural": "{{idTemplateEstrutural}}",
+    "idTemplateVariavel": "{{idTemplateVariavel}}"
+  }
+}
+
+script:post-response {
+  bru.setVar("etagModelo", res.headers["etag"]);
+}
+
+tests {
+  test("201 em RASCUNHO com Location, ETag e as duas partes", function () {
+    expect(res.status).to.equal(201);
+    expect(res.body.situacao).to.equal("RASCUNHO");
+    expect(res.body.idTemplateEstrutural).to.equal(bru.getVar("idTemplateEstrutural"));
+    expect(res.headers["location"]).to.equal("/modelos/" + bru.getVar("idModeloNovo") + "/versoes/1");
+    expect(res.headers["etag"]).to.match(/^"[0-9]+"$/);
+  });
+}

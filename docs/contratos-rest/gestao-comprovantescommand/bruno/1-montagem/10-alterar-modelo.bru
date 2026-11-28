@@ -1,0 +1,37 @@
+meta {
+  name: Alterar modelo - merge patch (200)
+  type: http
+  seq: 10
+}
+
+patch {
+  url: {{baseUrl}}/modelos/{{idModeloNovo}}/versoes/1
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/merge-patch+json
+  If-Match: {{etagModelo}}
+}
+
+body:json {
+  {
+    "descricao": "Comprovante de DOC (v1, revisado)",
+    "idTemplateVariavel": null
+  }
+}
+
+script:post-response {
+  bru.setVar("etagModeloAnterior", bru.getVar("etagModelo"));
+  bru.setVar("etagModelo", res.headers["etag"]);
+}
+
+tests {
+  test("200 com nova descrição, parte desvinculada e novo ETag", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.descricao).to.equal("Comprovante de DOC (v1, revisado)");
+    expect(res.body.idTemplateVariavel).to.equal(null);
+    expect(res.headers["etag"]).to.not.equal(bru.getVar("etagModeloAnterior"));
+  });
+}

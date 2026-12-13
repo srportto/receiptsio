@@ -138,6 +138,58 @@ class TemplatesEstruturaisJpa implements TemplatesEstruturais {
         }
     }
 
+    /**
+     * Cópia em lote (design D4): um único {@code INSERT ... SELECT} a partir das associações da origem. Não usa o
+     * mapeamento JPA das linhas: o destino acabou de ser criado em RASCUNHO, sem modelo referenciando, e o trigger
+     * de imutabilidade só confere e deixa passar. A origem não é travada nem alterada.
+     */
+    @Override
+    public void copiarAssociacoes(IdTemplate origem, IdTemplate destino) {
+        entityManager.flush();
+        entityManager.createNativeQuery("""
+                INSERT INTO catalogo.template_estrutural_campo (id_template_estrutural, id_campo, ordem,
+                    posicao_indexador, aceita_nulo_vazio, descricao_campo_template, data_hora_atualizacao)
+                SELECT CAST(:destino AS uuid), id_campo, ordem, posicao_indexador, aceita_nulo_vazio,
+                       descricao_campo_template, CAST(:agora AS timestamptz)
+                  FROM catalogo.template_estrutural_campo
+                 WHERE id_template_estrutural = CAST(:origem AS uuid)
+                """)
+                .setParameter("destino", destino.valor())
+                .setParameter("origem", origem.valor())
+                .setParameter("agora", OffsetDateTime.now(relogio))
+                .executeUpdate();
+    }
+
+    /** Trava a raiz ({@code FOR UPDATE}) antes de ler as associações, na mesma transação (publicação, D3 passo 2). */
+    @Override
+    public Optional<TemplateEstrutural> travarEBuscar(IdTemplate idTemplate) {
+        if (entityManager.find(TemplateEstruturalEntity.class, idTemplate.valor(), LockModeType.PESSIMISTIC_WRITE)
+                == null) {
+            return Optional.empty();
+        }
+        return buscar(idTemplate);
+    }
+
+    /**
+     * Situação é {@code updatable = false} (só a publicação muda): {@code UPDATE} nativo só nas linhas RASCUNHO, com
+     * {@code data_version + 1}. A entidade já gerenciada é recarregada para não devolver estado velho.
+     */
+    @Override
+    public void marcarPublicado(IdTemplate idTemplate, OffsetDateTime agora) {
+        entityManager.createNativeQuery("""
+                UPDATE catalogo.template_estrutural
+                   SET situacao = 'PUBLICADO', data_version = data_version + 1, data_hora_atualizacao = :agora
+                 WHERE id_template_estrutural = CAST(:id AS uuid) AND situacao = 'RASCUNHO'
+                """)
+                .setParameter("agora", agora)
+                .setParameter("id", idTemplate.valor())
+                .executeUpdate();
+        TemplateEstruturalEntity entidade = entityManager.find(TemplateEstruturalEntity.class, idTemplate.valor());
+        if (entidade != null) {
+            entityManager.refresh(entidade);
+        }
+    }
+
     private static void copiar(AssociacaoEstrutural origem, TemplateEstruturalEntity.Campo destino,
             OffsetDateTime agora) {
         destino.ordem = (short) origem.ordem().valor();

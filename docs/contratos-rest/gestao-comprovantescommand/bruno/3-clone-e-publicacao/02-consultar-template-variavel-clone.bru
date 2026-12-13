@@ -1,0 +1,25 @@
+meta {
+  name: Consultar template variável do clone (200)
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/templates-variaveis/{{idTemplateVariavelClone}}
+  body: none
+  auth: none
+}
+
+script:post-response {
+  // o PATCH do template exige o ETag do próprio template, não o do modelo
+  bru.setVar("etagTemplateVariavelClone", res.headers["etag"]);
+}
+
+tests {
+  test("cópia do template variável está em RASCUNHO", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.idTemplate).to.equal(bru.getVar("idTemplateVariavelClone"));
+    expect(res.body.situacao).to.equal("RASCUNHO");
+    expect(res.headers["etag"]).to.match(/^"[0-9]+"$/);
+  });
+}

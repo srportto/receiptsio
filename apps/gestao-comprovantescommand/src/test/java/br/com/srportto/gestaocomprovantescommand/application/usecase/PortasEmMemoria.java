@@ -34,6 +34,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -188,8 +189,14 @@ final class PortasEmMemoria {
         }
 
         @Override
-        public Modelo criar(NovoModelo novo) {
-            var modelo = new Modelo(novo.chave(), novo.descricao(), novo.situacao(), novo.idTemplateEstrutural(),
+        public Optional<Versao> travarEObterMaiorVersao(IdModelo idModelo) {
+            return linhas.keySet().stream().filter(chave -> chave.idModelo().equals(idModelo))
+                    .map(ChaveModelo::versao).max(Comparator.comparingInt(Versao::valor));
+        }
+
+        @Override
+        public Modelo criar(ChaveModelo chave, NovoModelo novo) {
+            var modelo = new Modelo(chave, novo.descricao(), novo.situacao(), novo.idTemplateEstrutural(),
                     novo.idTemplateVariavel(), 0, CRIACAO, CRIACAO);
             linhas.put(modelo.chave(), modelo);
             return modelo;
@@ -203,6 +210,16 @@ final class PortasEmMemoria {
                     alterado.dataHoraCriacao(), alterado.dataHoraAtualizacao());
             linhas.put(salvo.chave(), salvo);
             return salvo;
+        }
+
+        @Override
+        public Optional<Modelo> travarEBuscar(ChaveModelo chave) {
+            return buscar(chave);
+        }
+
+        @Override
+        public Modelo publicar(Modelo publicado) {
+            return alterar(publicado);
         }
     }
 
@@ -240,6 +257,24 @@ final class PortasEmMemoria {
         @Override
         public TemplateEstrutural alterar(TemplateEstrutural alterado) {
             return gravarComNovaVersao(alterado);
+        }
+
+        @Override
+        public Optional<TemplateEstrutural> travarEBuscar(IdTemplate idTemplate) {
+            return buscar(idTemplate);
+        }
+
+        @Override
+        public void marcarPublicado(IdTemplate idTemplate, OffsetDateTime agora) {
+            TemplateEstrutural atual = linhas.get(idTemplate);
+            gravarComNovaVersao(new TemplateEstrutural(idTemplate, atual.nome(), atual.descricao(),
+                    SituacaoTemplate.PUBLICADO, atual.versaoControle(), atual.dataHoraCriacao(), agora,
+                    atual.campos()));
+        }
+
+        @Override
+        public void copiarAssociacoes(IdTemplate origem, IdTemplate destino) {
+            throw new UnsupportedOperationException("cópia de associações não coberta pelos testes de aplicação");
         }
 
         @Override
@@ -285,6 +320,34 @@ final class PortasEmMemoria {
                     SituacaoTemplate.RASCUNHO, 0, CRIACAO, CRIACAO, List.of());
             linhas.put(template.idTemplate(), template);
             return template;
+        }
+
+        @Override
+        public TemplateVariavel alterar(TemplateVariavel alterado) {
+            exigirMesmaVersao(linhas.get(alterado.idTemplate()).versaoControle(), alterado.versaoControle());
+            var salvo = new TemplateVariavel(alterado.idTemplate(), alterado.nome(), alterado.descricao(),
+                    alterado.situacao(), alterado.versaoControle() + 1, alterado.dataHoraCriacao(),
+                    alterado.dataHoraAtualizacao(), alterado.campos());
+            linhas.put(salvo.idTemplate(), salvo);
+            return salvo;
+        }
+
+        @Override
+        public Optional<TemplateVariavel> travarEBuscar(IdTemplate idTemplate) {
+            return buscar(idTemplate);
+        }
+
+        @Override
+        public void marcarPublicado(IdTemplate idTemplate, OffsetDateTime agora) {
+            TemplateVariavel atual = linhas.get(idTemplate);
+            linhas.put(idTemplate, new TemplateVariavel(idTemplate, atual.nome(), atual.descricao(),
+                    SituacaoTemplate.PUBLICADO, atual.versaoControle() + 1, atual.dataHoraCriacao(), agora,
+                    atual.campos()));
+        }
+
+        @Override
+        public void copiarAssociacoes(IdTemplate origem, IdTemplate destino) {
+            throw new UnsupportedOperationException("cópia de associações não coberta pelos testes de aplicação");
         }
 
         @Override

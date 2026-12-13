@@ -7,8 +7,8 @@ associações campo-template e o próprio modelo. Listagens e o detalhe completo
 
 Java 25 (sem preview) + Spring Boot 4, arquitetura hexagonal clássica, Spring Data JPA (Hibernate 7) com as
 entidades só na infraestrutura. Sem Spring Security, sem autenticação e sem CORS: esses controles são da camada
-web/gateway à frente da API. Nenhuma rota publica: alterar `situacao` de modelo ou template fica para a feature de
-publicação.
+web/gateway à frente da API. A `situacao` nunca entra em corpo de requisição: ela muda só pelas rotas de publicação
+(`RASCUNHO` → `ATIVO`) e de clone (que cria nova versão em `RASCUNHO`). A versão é atribuída pelo backend.
 
 ## Contrato
 
@@ -24,10 +24,13 @@ contra o `openapi.yaml` (status documentado, headers obrigatórios, `Content-Typ
 | Criar template estrutural / variável | `POST /templates-estruturais`, `POST /templates-variaveis` | 201 + `Location` + `ETag` | — |
 | Consultar template | `GET /templates-estruturais/{id}`, `GET /templates-variaveis/{id}` | 200 + `ETag` | 404 |
 | Alterar template estrutural | `PATCH /templates-estruturais/{id}` (`application/merge-patch+json`) | 200 + `ETag` | 404; 409 publicado; 412; 428 |
+| Alterar template variável | `PATCH /templates-variaveis/{id}` (`application/merge-patch+json`) | 200 + `ETag` | 404; 409 publicado; 412; 428 |
 | Substituir campos do template | `PUT /templates-estruturais/{id}/campos`, `PUT /templates-variaveis/{id}/campos` (corpo `{"campos":[...]}`) | 200 + `ETag` | 404; 409 publicado; 412; 422 campo inexistente; 428 |
-| Criar modelo (sempre `RASCUNHO`) | `POST /modelos` | 201 + `Location` + `ETag` | 409 chave existente; 422 template inexistente |
+| Criar modelo (sempre `RASCUNHO`, versão 1, sem `versao` no corpo) | `POST /modelos` | 201 + `Location` + `ETag` | 409 `idModelo` já existe (o `detail` indica o clone); 422 template inexistente |
 | Consultar modelo | `GET /modelos/{idModelo}/versoes/{versao}` | 200 + `ETag` | 404 |
 | Alterar modelo | `PATCH /modelos/{idModelo}/versoes/{versao}` (`application/merge-patch+json`) | 200 + `ETag` | 404; 409 publicado; 412; 422; 428 |
+| Clonar versão | `POST /modelos/{idModelo}/versoes/{versao}/clones` (corpo opcional `{descricao}`, `Content-Type: application/json`) | 201 + `Location` + `ETag` | 404; 409 chave em uso; 422 versão passaria de 999 |
+| Publicar versão | `POST /modelos/{idModelo}/versoes/{versao}/publicacao` (sem corpo, `If-Match`) | 200 + `ETag` | 404; 409 já publicado; 412; 422 pré-condições em `errors[]`; 428 |
 | Smoke | `GET /disponibilidade` | `{"aplicacao":"gestao-comprovantescommand","status":"DISPONIVEL"}` | — |
 | Probes | `GET /actuator/health/liveness` e `/readiness` | o banco fica **fora** da readiness; `/actuator/health/dependencias` mostra o estado dele | — |
 
@@ -36,8 +39,9 @@ Erros em `application/problem+json` (RFC 9457), sem SQL, tabela, constraint ou s
 
 ## Como rodar
 
-Pré-requisito: o banco local de pé **com a migration v1.0.08** (situação dos templates, modelo sem partes,
-constraints deferidas e `chave_idempotencia`) e o `.env` da raiz preenchido. As migrations só rodam num volume
+Pré-requisito: o banco local de pé **com a migration v1.0.09** (várias versões `ATIVO` por `idModelo`, além da
+v1.0.08: situação dos templates, modelo sem partes, constraints deferidas e `chave_idempotencia`) e o `.env` da raiz
+preenchido. As migrations só rodam num volume
 novo; se o banco já existia antes da v1.0.08, recrie o volume (apaga os dados locais):
 
 ```bash
@@ -147,7 +151,7 @@ mvn clean verify
 ```
 
 Os testes de integração usam **Testcontainers** com a imagem real do catálogo e as migrations de
-`infra/local/postgres/migrations` (até a v1.0.08), conectando com a role real `catalogo_escrita`. Docker precisa
+`infra/local/postgres/migrations` (até a v1.0.09), conectando com a role real `catalogo_escrita`. Docker precisa
 estar rodando e a imagem precisa existir; se faltar, o teste falha dizendo como construí-la:
 
 ```bash
@@ -163,17 +167,19 @@ cd infra/local/postgres && docker compose --env-file ../../../.env -f postgres-d
 | `ErrosApiTest`, `EntradaEstritaTest` | 400/413/415, situação divergente pega pelo trigger → 409, `FOR UPDATE` retido → 503 em ~2 s, 500 sem vazamento |
 | `ConcorrenciaApiTest`, `PoolEsgotadoApiTest`, `BancoVoltaAoArApiTest`, `BancoInacessivelApiTest`, `SenhaErradaApiTest`, `ClassificacaoFalhaBancoTest` | dois `PATCH` com o mesmo `ETag` → 200 + 412; pool esgotado e banco parado → 503 e recuperação sem reiniciar; credencial recusada → 500; classificação 503 × 500 por SQLSTATE |
 | `ContratoOpenApiTest`, `ContratoCamelCaseTest`, `GarantiasEstaticasTest` | validador do contrato; todas as propriedades do contrato em camelCase; sem springdoc/swagger/Spring Security e nenhuma rota escreve `situacao` |
+| `ClonagemModeloApiTest`, `PublicacaoModeloApiTest`, `PublicacaoEdicaoConcorrenteApiTest` | clone copia os templates e assume `máximo + 1` (422 acima de 999); publicação faz `RASCUNHO` → `ATIVO`, marca os templates `PUBLICADO`, não inativa as outras versões, pré-condições juntas em `errors[]`, replay por `Idempotency-Key`; edição concorrente → 412 |
 | `VerificaConfiguracaoBancoTest`, `DisponibilidadeApiTest`, `BancoDeTesteTest` | subida sem senha nomeia a variável; smoke, probes, role e limites da sessão; seed visível (6 modelos, 4 templates estruturais `PUBLICADO`) |
 
 ## Coleção Bruno
 
 Abra `docs/contratos-rest/gestao-comprovantescommand/bruno` no [Bruno](https://www.usebruno.com/) e escolha o
 ambiente `local` (`baseUrl` = `http://localhost:9081`, `queryBaseUrl` = `http://localhost:9080`). A pasta
-`1-montagem` monta um modelo do zero (ids e `ETag` encadeados por scripts) e `2-casos-de-erro` exercita os erros.
+`1-montagem` monta um modelo do zero (ids e `ETag` encadeados por scripts), `2-casos-de-erro` exercita os erros e
+`3-clone-e-publicacao` faz o ciclo clone → renomear template → editar → publicar, com replay da publicação.
 A coleção **depende da query de pé na 9080** (para descobrir o UUID de um template publicado do seed) e do banco
-com a v1.0.08. Via CLI, com as duas APIs de pé:
+com a v1.0.09. Via CLI, com as duas APIs de pé:
 
 ```bash
 cd docs/contratos-rest/gestao-comprovantescommand/bruno
-bru run 1-montagem --env local && bru run 2-casos-de-erro --env local
+bru run 1-montagem --env local && bru run 2-casos-de-erro --env local && bru run 3-clone-e-publicacao --env local
 ```

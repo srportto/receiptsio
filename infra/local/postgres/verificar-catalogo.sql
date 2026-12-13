@@ -285,36 +285,28 @@ BEGIN
 END; $s$);
 
 -- ============================================================================
--- GRUPO 5: SITUAÇÃO E VERSÃO VIGENTE
+-- GRUPO 5: SITUAÇÃO E VERSÕES ATIVAS (várias ATIVO por id_modelo, v1.0.09)
 -- ============================================================================
 
-SELECT pg_temp.esperar_erro('Situação: duas versões ativas (INSERT)',
-$s$ DECLARE v UUID;
+SELECT pg_temp.esperar_sucesso('Situação: duas versões ativas (INSERT)',
+$s$ DECLARE v UUID; n INT;
 BEGIN
   v := pg_temp.tv('VER tv a2');
   PERFORM pg_temp.md('VER_AT', 1, 'ATIVO', pg_temp.te_com_idx('VER te a2a'), v);
   PERFORM pg_temp.md('VER_AT', 2, 'ATIVO', pg_temp.te_com_idx('VER te a2b'), v);
-END; $s$, '23505');
+  SELECT count(*) INTO n FROM catalogo.modelo WHERE id_modelo = 'VER_AT' AND situacao = 'ATIVO';
+  IF n <> 2 THEN RAISE EXCEPTION 'ativas = %', n; END IF;
+END; $s$);
 
-SELECT pg_temp.esperar_erro('Situação: ativar versão 2 sem inativar a 1 (UPDATE)',
-$s$ DECLARE v UUID;
+SELECT pg_temp.esperar_sucesso('Situação: duas versões ativas (UPDATE de RASCUNHO para ATIVO)',
+$s$ DECLARE v UUID; n INT;
 BEGIN
   v := pg_temp.tv('VER tv a3');
   PERFORM pg_temp.md('VER_AU', 1, 'ATIVO', pg_temp.te_com_idx('VER te a3a'), v);
   PERFORM pg_temp.md('VER_AU', 2, 'RASCUNHO', pg_temp.te_com_idx('VER te a3b'), v);
   UPDATE catalogo.modelo SET situacao = 'ATIVO' WHERE id_modelo = 'VER_AU' AND versao = 2;
-END; $s$, '23505');
-
-SELECT pg_temp.esperar_sucesso('Situação: troca de versão vigente na mesma transação',
-$s$ DECLARE v UUID; n INT;
-BEGIN
-  v := pg_temp.tv('VER tv troca');
-  PERFORM pg_temp.md('VER_TR', 1, 'ATIVO', pg_temp.te_com_idx('VER te tra'), v);
-  PERFORM pg_temp.md('VER_TR', 2, 'RASCUNHO', pg_temp.te_com_idx('VER te trb'), v);
-  UPDATE catalogo.modelo SET situacao = 'INATIVO' WHERE id_modelo = 'VER_TR' AND versao = 1;
-  UPDATE catalogo.modelo SET situacao = 'ATIVO' WHERE id_modelo = 'VER_TR' AND versao = 2;
-  SELECT versao INTO n FROM catalogo.modelo WHERE id_modelo = 'VER_TR' AND situacao = 'ATIVO';
-  IF n <> 2 THEN RAISE EXCEPTION 'vigente = %', n; END IF;
+  SELECT count(*) INTO n FROM catalogo.modelo WHERE id_modelo = 'VER_AU' AND situacao = 'ATIVO';
+  IF n <> 2 THEN RAISE EXCEPTION 'ativas = %', n; END IF;
 END; $s$);
 
 SELECT pg_temp.esperar_sucesso('Situação: INATIVO volta a ATIVO',
@@ -708,17 +700,17 @@ BEGIN
   IF (j -> 0 ->> 'posicao_indexador')::int <> 1 THEN RAISE EXCEPTION 'indexador ausente: %', j; END IF;
 END; $s$);
 
-SELECT pg_temp.esperar_sucesso('Cache: resolver a versão vigente (ATIVO) devolve uma só, ou nenhuma',
-$s$ DECLARE v UUID; n INT;
+SELECT pg_temp.esperar_sucesso('Cache: listar ativas devolve as duas versões ATIVO, em ordem decrescente',
+$s$ DECLARE v UUID; lista TEXT;
 BEGIN
-  v := pg_temp.tv('VER tv vig');
-  PERFORM pg_temp.md('VER_VIG', 1, 'ATIVO', pg_temp.te_com_idx('VER te viga'), v);
-  PERFORM pg_temp.md('VER_VIG', 2, 'RASCUNHO', pg_temp.te_com_idx('VER te vigb'), v);
-  SELECT count(*) INTO n FROM catalogo.modelo WHERE id_modelo = 'VER_VIG' AND situacao = 'ATIVO';
-  IF n <> 1 THEN RAISE EXCEPTION 'vigentes = %', n; END IF;
-  UPDATE catalogo.modelo SET situacao = 'INATIVO' WHERE id_modelo = 'VER_VIG' AND versao = 1;
-  SELECT count(*) INTO n FROM catalogo.modelo WHERE id_modelo = 'VER_VIG' AND situacao = 'ATIVO';
-  IF n <> 0 THEN RAISE EXCEPTION 'vigentes após inativar = %', n; END IF;
+  v := pg_temp.tv('VER tv ativ');
+  PERFORM pg_temp.md('VER_ATIV', 1, 'INATIVO', pg_temp.te_com_idx('VER te ativa'), v);
+  PERFORM pg_temp.md('VER_ATIV', 2, 'ATIVO', pg_temp.te_com_idx('VER te ativb'), v);
+  PERFORM pg_temp.md('VER_ATIV', 3, 'RASCUNHO', pg_temp.te_com_idx('VER te ativc'), v);
+  PERFORM pg_temp.md('VER_ATIV', 4, 'ATIVO', pg_temp.te_com_idx('VER te ativd'), v);
+  SELECT string_agg(versao::text, ',' ORDER BY versao DESC) INTO lista
+    FROM catalogo.modelo WHERE id_modelo = 'VER_ATIV' AND situacao = 'ATIVO';
+  IF lista IS DISTINCT FROM '4,2' THEN RAISE EXCEPTION 'ativas = %', lista; END IF;
 END; $s$);
 
 -- ============================================================================
@@ -902,9 +894,9 @@ BEGIN
   END IF;
 END; $s$);
 
--- Invariante sobre os dados reais (não cria nada): reporta divergência se alguém publicou por SQL
--- sem marcar os templates (a feature de publicação deve marcá-los antes, ver design D4).
-SELECT pg_temp.esperar_sucesso('Invariante: modelo publicado => templates PUBLICADO',
+-- Invariante sobre os dados reais (não cria nada, só lê o seed): nenhum modelo ATIVO/INATIVO pode ter
+-- template em RASCUNHO. Se alguém publicar por SQL sem marcar os templates, o cenário falha.
+SELECT pg_temp.esperar_sucesso('Invariante: modelo publicado => templates PUBLICADO (nenhum ATIVO/INATIVO com template RASCUNHO)',
 $s$ DECLARE div TEXT;
 BEGIN
   SELECT string_agg(m.id_modelo || ' v' || m.versao, ', ') INTO div
@@ -913,22 +905,26 @@ BEGIN
     LEFT JOIN catalogo.template_variavel tv ON tv.id_template_variavel = m.id_template_variavel
    WHERE m.situacao <> 'RASCUNHO'
      AND (te.situacao IS DISTINCT FROM 'PUBLICADO' OR tv.situacao IS DISTINCT FROM 'PUBLICADO');
-  IF div IS NOT NULL THEN RAISE EXCEPTION 'modelos publicados com template fora de PUBLICADO: %', div; END IF;
+  IF div IS NOT NULL THEN RAISE EXCEPTION 'modelos publicados com template em RASCUNHO: %', div; END IF;
 END; $s$);
 
-SELECT pg_temp.esperar_sucesso('Roles: escrita sem UPDATE (situacao) nos templates (privilégio de coluna)',
+SELECT pg_temp.esperar_sucesso('Roles: escrita tem UPDATE (situacao) nos dois templates (privilégio de coluna)',
 $s$ BEGIN
-  IF has_column_privilege('catalogo_escrita', 'catalogo.template_estrutural', 'situacao', 'UPDATE')
-     OR has_column_privilege('catalogo_escrita', 'catalogo.template_variavel', 'situacao', 'UPDATE') THEN
-    RAISE EXCEPTION 'catalogo_escrita tem UPDATE (situacao) em template';
+  IF NOT has_column_privilege('catalogo_escrita', 'catalogo.template_estrutural', 'situacao', 'UPDATE')
+     OR NOT has_column_privilege('catalogo_escrita', 'catalogo.template_variavel', 'situacao', 'UPDATE') THEN
+    RAISE EXCEPTION 'catalogo_escrita sem UPDATE (situacao) em template';
   END IF;
 END; $s$);
 
-SELECT pg_temp.esperar_erro('Roles: escrita tenta publicar template (UPDATE situacao)',
-$s$ BEGIN
+SELECT pg_temp.esperar_sucesso('Escrita marca template como publicado (UPDATE situacao, aceito pela v1.0.09)',
+$s$ DECLARE t UUID; n INT;
+BEGIN
+  t := pg_temp.te('VER te pubw');
   SET LOCAL ROLE catalogo_escrita;
-  UPDATE catalogo.template_estrutural SET situacao = 'PUBLICADO' WHERE nome_template = 'inexistente';
-END; $s$, '42501');
+  UPDATE catalogo.template_estrutural SET situacao = 'PUBLICADO' WHERE id_template_estrutural = t;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  IF n <> 1 THEN RAISE EXCEPTION 'linhas atualizadas = %', n; END IF;
+END; $s$);
 
 SELECT pg_temp.esperar_erro('Roles: leitura tenta ler chave_idempotencia',
 $s$ BEGIN

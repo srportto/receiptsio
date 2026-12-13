@@ -1,0 +1,36 @@
+meta {
+  name: Renomear template variável do clone - merge patch (200)
+  type: http
+  seq: 3
+}
+
+patch {
+  url: {{baseUrl}}/templates-variaveis/{{idTemplateVariavelClone}}
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/merge-patch+json
+  If-Match: {{etagTemplateVariavelClone}}
+}
+
+body:json {
+  {
+    "nome": "Variáveis PIX v3 {{sufixo}}",
+    "descricao": "Campos opcionais do PIX (v3, renomeado no clone)"
+  }
+}
+
+script:post-response {
+  bru.setVar("etagTemplateVariavelRenomeado", res.headers["etag"]);
+}
+
+tests {
+  test("200 com o novo nome e novo ETag", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.nome).to.equal("Variáveis PIX v3 " + bru.getVar("sufixo"));
+    expect(res.body.situacao).to.equal("RASCUNHO");
+    expect(res.headers["etag"]).to.not.equal(bru.getVar("etagTemplateVariavelClone"));
+  });
+}

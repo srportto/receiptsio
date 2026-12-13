@@ -37,8 +37,8 @@ class ErrosApiTest extends ApiTest {
         api.post("/campos", "{\"nomeCampo\":", comChave()).status(400).cumpreContrato("ProblemDetails")
                 .semDetalhesInternos();
         api.post("/campos", "[1,2]", comChave()).status(400).cumpreContrato("ProblemDetails");
-        assertEquals(java.util.List.of("versao"), api.post("/modelos",
-                "{\"idModelo\":\"MODTIPO\",\"versao\":\"1\",\"descricao\":\"x\"}", comChave()).status(400)
+        assertEquals(java.util.List.of("descricao"), api.post("/modelos",
+                "{\"idModelo\":\"MODTIPO\",\"descricao\":5}", comChave()).status(400)
                 .cumpreContrato("ProblemDetails").parametros());
     }
 

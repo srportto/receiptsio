@@ -345,7 +345,7 @@ components:
     Situacao:
       type: string
       enum: [RASCUNHO, ATIVO, INATIVO]
-      description: RASCUNHO = em construção; ATIVO = publicado e vigente; INATIVO = publicado e retirado.
+      description: RASCUNHO = em construção; ATIVO = publicado e ativo (um idModelo pode ter várias versões ATIVO); INATIVO = publicado e retirado.
     IdModelo:
       type: string
       pattern: '^[A-Z0-9_]{1,10}$'

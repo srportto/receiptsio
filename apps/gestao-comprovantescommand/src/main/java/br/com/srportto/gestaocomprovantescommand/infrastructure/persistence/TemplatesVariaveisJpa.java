@@ -63,6 +63,26 @@ class TemplatesVariaveisJpa implements TemplatesVariaveis {
     }
 
     @Override
+    public TemplateVariavel alterar(TemplateVariavel alterado) {
+        TemplateVariavelEntity entidade = carregar(alterado.idTemplate(), alterado.versaoControle());
+        entidade.nome = alterado.nome().valor();
+        entidade.descricao = alterado.descricao() == null ? null : alterado.descricao().valor();
+        entidade.dataHoraAtualizacao = alterado.dataHoraAtualizacao();
+        entityManager.flush();
+        return paraDominio(entidade);
+    }
+
+    /** Mesma trava do estrutural: a versão na condição do lock confere no banco antes de alterar (stale → 412). */
+    private TemplateVariavelEntity carregar(IdTemplate id, long versaoCarregada) {
+        TemplateVariavelEntity entidade = entityManager.find(TemplateVariavelEntity.class, id.valor());
+        if (entidade.dataVersion != versaoCarregada) {
+            throw new VersaoDesatualizadaException(versaoCarregada, entidade.dataVersion);
+        }
+        entityManager.lock(entidade, LockModeType.PESSIMISTIC_WRITE);
+        return entidade;
+    }
+
+    @Override
     public TemplateVariavel substituirCampos(SubstituicaoCampos<TemplateVariavel, AssociacaoVariavel> substituicao) {
         TemplateVariavel template = substituicao.template();
         TemplateVariavelEntity entidade = entityManager.find(TemplateVariavelEntity.class,
@@ -107,6 +127,54 @@ class TemplatesVariaveisJpa implements TemplatesVariaveis {
             entityManager.lock(entidade, LockModeType.PESSIMISTIC_FORCE_INCREMENT);
         } else {
             entidade.dataHoraAtualizacao = agora;
+        }
+    }
+
+    /** Cópia em lote das associações variáveis (design D4): um único {@code INSERT ... SELECT}, sem travar a origem. */
+    @Override
+    public void copiarAssociacoes(IdTemplate origem, IdTemplate destino) {
+        entityManager.flush();
+        entityManager.createNativeQuery("""
+                INSERT INTO catalogo.template_variavel_campo (id_template_variavel, id_campo, ordem,
+                    aceita_nulo_vazio, descricao_campo_template, data_hora_atualizacao)
+                SELECT CAST(:destino AS uuid), id_campo, ordem, aceita_nulo_vazio,
+                       descricao_campo_template, CAST(:agora AS timestamptz)
+                  FROM catalogo.template_variavel_campo
+                 WHERE id_template_variavel = CAST(:origem AS uuid)
+                """)
+                .setParameter("destino", destino.valor())
+                .setParameter("origem", origem.valor())
+                .setParameter("agora", OffsetDateTime.now(relogio))
+                .executeUpdate();
+    }
+
+    /** Trava a raiz ({@code FOR UPDATE}) antes de ler as associações, na mesma transação (publicação, D3 passo 2). */
+    @Override
+    public Optional<TemplateVariavel> travarEBuscar(IdTemplate idTemplate) {
+        if (entityManager.find(TemplateVariavelEntity.class, idTemplate.valor(), LockModeType.PESSIMISTIC_WRITE)
+                == null) {
+            return Optional.empty();
+        }
+        return buscar(idTemplate);
+    }
+
+    /**
+     * Situação é {@code updatable = false} (só a publicação muda): {@code UPDATE} nativo só nas linhas RASCUNHO, com
+     * {@code data_version + 1}. A entidade já gerenciada é recarregada para não devolver estado velho.
+     */
+    @Override
+    public void marcarPublicado(IdTemplate idTemplate, OffsetDateTime agora) {
+        entityManager.createNativeQuery("""
+                UPDATE catalogo.template_variavel
+                   SET situacao = 'PUBLICADO', data_version = data_version + 1, data_hora_atualizacao = :agora
+                 WHERE id_template_variavel = CAST(:id AS uuid) AND situacao = 'RASCUNHO'
+                """)
+                .setParameter("agora", agora)
+                .setParameter("id", idTemplate.valor())
+                .executeUpdate();
+        TemplateVariavelEntity entidade = entityManager.find(TemplateVariavelEntity.class, idTemplate.valor());
+        if (entidade != null) {
+            entityManager.refresh(entidade);
         }
     }
 

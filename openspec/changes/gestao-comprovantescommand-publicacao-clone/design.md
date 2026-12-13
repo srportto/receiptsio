@@ -136,7 +136,7 @@ Atualizados nesta change: `verificar-catalogo.sql` (o cenário "Duas versões at
 2. Publicar a versão nova da command.
 3. Atualizar a coleção Bruno.
 
-Rollback: voltar a aplicação. Recriar o `uk_modelo_ativo` só é possível se nenhum `id_modelo` tiver mais de uma
+Rollback: voltar a aplicação; script de volta em `infra/local/postgres/rollback/rollback-v1.0.09.sql`. Recriar o `uk_modelo_ativo` só é possível se nenhum `id_modelo` tiver mais de uma
 `ATIVO`: o script de rollback confere antes e aborta com a lista dos conflitos. O `REVOKE UPDATE (situacao)` pode
 ser feito a qualquer momento.
 

@@ -60,9 +60,9 @@ class ModeloServicesTest {
     // ---------------------------------------------------------------- criar
 
     @Test
-    @DisplayName("Modelo sem partes: 201, RASCUNHO e os dois templates nulos")
+    @DisplayName("idModelo novo sem partes: 201 na versão 1, RASCUNHO e os dois templates nulos")
     void criaSemPartes() {
-        var resposta = criar.criar(new CriarModeloUseCase.Comando("k1", "COMPDOC", 1, "Comprovante DOC", null, null));
+        var resposta = criar.criar(new CriarModeloUseCase.Comando("k1", "COMPDOC", "Comprovante DOC", null, null));
         assertEquals("/modelos/COMPDOC/versoes/1", resposta.location());
         Modelo criado = portas.modelos.linhas.get(chave("COMPDOC", 1));
         assertEquals(SituacaoModelo.RASCUNHO, criado.situacao());
@@ -71,38 +71,40 @@ class ModeloServicesTest {
     }
 
     @Test
-    @DisplayName("Modelo com partes existentes; referenciar template PUBLICADO não o altera")
+    @DisplayName("idModelo novo com partes existentes; referenciar template PUBLICADO não o altera")
     void criaComPartes() {
-        criar.criar(new CriarModeloUseCase.Comando("k1", "COMPPIX", 4, "PIX v4",
+        criar.criar(new CriarModeloUseCase.Comando("k1", "PIXNOVO", "PIX novo",
                 estruturalPublicado.idTemplate().toString(), variavel.idTemplate().toString()));
-        Modelo criado = portas.modelos.linhas.get(chave("COMPPIX", 4));
+        Modelo criado = portas.modelos.linhas.get(chave("PIXNOVO", 1));
         assertEquals(estruturalPublicado.idTemplate(), criado.idTemplateEstrutural());
         assertEquals(estruturalPublicado, portas.estruturais.linhas.get(estruturalPublicado.idTemplate()));
     }
 
     @Test
-    @DisplayName("Chave já existente: 409 e o modelo existente não muda")
-    void chaveExistente() {
+    @DisplayName("idModelo que já tem versões: 409 com o detalhe do clone e o modelo existente não muda")
+    void idModeloExistente() {
         var antes = portas.modelos.linhas.get(chave("COMPPIX", 2));
-        assertThrows(ModeloJaExisteException.class,
-                () -> criar.criar(new CriarModeloUseCase.Comando("k1", "COMPPIX", 2, "outro", null, null)));
+        var erro = assertThrows(ModeloJaExisteException.class,
+                () -> criar.criar(new CriarModeloUseCase.Comando("k1", "COMPPIX", "outro", null, null)));
+        assertTrue(erro.getMessage().contains("POST /modelos/COMPPIX/versoes/{versao}/clones"));
         assertEquals(antes, portas.modelos.linhas.get(chave("COMPPIX", 2)));
+        assertEquals(2, portas.modelos.linhas.size());
     }
 
     @Test
     @DisplayName("Template estrutural inexistente: 422 apontando idTemplateEstrutural, nada gravado")
     void templateInexistente() {
         assertEquals(List.of("idTemplateEstrutural"), Erros.de422(() -> criar.criar(new CriarModeloUseCase.Comando(
-                "k1", "COMPDOC", 1, "DOC", UUID.randomUUID().toString(), null))));
+                "k1", "COMPDOC", "DOC", UUID.randomUUID().toString(), null))));
         assertTrue(portas.chaves.linhas.isEmpty());
         assertEquals(2, portas.modelos.linhas.size());
     }
 
     @Test
-    @DisplayName("idModelo \"comp pix\" e versão 0: 400 com os dois erros, sem abrir transação")
+    @DisplayName("idModelo \"comp pix\" e descrição vazia: 400 com os dois erros, sem abrir transação")
     void variosErros() {
-        assertEquals(List.of("idModelo", "versao"), Erros.de400(() -> criar.criar(
-                new CriarModeloUseCase.Comando("k1", "comp pix", 0, "x", null, null))));
+        assertEquals(List.of("idModelo", "descricao"), Erros.de400(() -> criar.criar(
+                new CriarModeloUseCase.Comando("k1", "comp pix", " ", null, null))));
         assertEquals(0, portas.transacao.iniciadas);
     }
 

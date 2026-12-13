@@ -1,0 +1,32 @@
+meta {
+  name: Publicar versão clonada (200, ATIVO)
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/modelos/COMPPIX/versoes/{{versaoClone}}/publicacao
+  body: none
+  auth: none
+}
+
+headers {
+  Idempotency-Key: publicar-comppix-{{sufixo}}
+  If-Match: {{etagCloneEditado}}
+}
+
+script:post-response {
+  // guarda a resposta da primeira publicação para comparar com o replay
+  bru.setVar("corpoPublicacao", JSON.stringify(res.body));
+  bru.setVar("etagPublicacao", res.headers["etag"]);
+}
+
+tests {
+  test("200 e a versão fica ATIVO", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.idModelo).to.equal("COMPPIX");
+    expect(res.body.versao).to.equal(Number(bru.getVar("versaoClone")));
+    expect(res.body.situacao).to.equal("ATIVO");
+    expect(res.headers["etag"]).to.not.equal(bru.getVar("etagCloneEditado"));
+  });
+}

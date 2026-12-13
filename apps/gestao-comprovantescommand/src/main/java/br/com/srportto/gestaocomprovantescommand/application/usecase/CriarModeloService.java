@@ -6,6 +6,8 @@ import br.com.srportto.gestaocomprovantescommand.domain.model.idempotencia.Respo
 import br.com.srportto.gestaocomprovantescommand.domain.model.modelo.Modelo;
 import br.com.srportto.gestaocomprovantescommand.domain.model.modelo.NovoModelo;
 import br.com.srportto.gestaocomprovantescommand.domain.model.validacao.Validacao;
+import br.com.srportto.gestaocomprovantescommand.domain.model.valor.ChaveModelo;
+import br.com.srportto.gestaocomprovantescommand.domain.model.valor.Versao;
 import br.com.srportto.gestaocomprovantescommand.domain.port.in.CriarModeloUseCase;
 import br.com.srportto.gestaocomprovantescommand.domain.port.out.ChavesIdempotencia;
 import br.com.srportto.gestaocomprovantescommand.domain.port.out.Modelos;
@@ -15,8 +17,9 @@ import br.com.srportto.gestaocomprovantescommand.domain.port.out.TemplatesVariav
 import br.com.srportto.gestaocomprovantescommand.domain.port.out.Transacao;
 
 /**
- * Cria modelo em RASCUNHO: 409 se a chave já existe; 422 se um template informado não existe. Referenciar template
- * PUBLICADO é permitido e não o altera.
+ * Cria a versão 1 de um idModelo novo em RASCUNHO. Sob o lock do idModelo ({@link Modelos#travarEObterMaiorVersao}),
+ * qualquer versão existente já é 409 (a criação de outra versão é o clone). 422 se um template informado não existe.
+ * Referenciar template PUBLICADO é permitido e não o altera.
  */
 public class CriarModeloService implements CriarModeloUseCase {
 
@@ -42,18 +45,20 @@ public class CriarModeloService implements CriarModeloUseCase {
     public RespostaCriacao criar(Comando comando) {
         var validacao = new Validacao();
         var chave = validacao.valor("Idempotency-Key", () -> new ChaveIdempotencia(ROTA, comando.idempotencyKey()));
-        var novo = NovoModelo.de(validacao, comando.idModelo(), comando.versao(), comando.descricao(),
+        var novo = NovoModelo.de(validacao, comando.idModelo(), comando.descricao(),
                 comando.idTemplateEstrutural(), comando.idTemplateVariavel());
         validacao.confirmar();
         return idempotencia.executar(chave, novo, () -> criarModelo(novo));
     }
 
     private RespostaCriacao criarModelo(NovoModelo novo) {
-        if (modelos.existe(novo.chave())) {
-            throw new ModeloJaExisteException(novo.chave().toString());
+        // o lock do idModelo é tomado aqui, dentro da transação da criação: a checagem e o INSERT ficam atômicos
+        if (modelos.travarEObterMaiorVersao(novo.idModelo()).isPresent()) {
+            throw new ModeloJaExisteException(novo.idModelo().valor());
         }
         Referencias.conferirTemplates(templatesEstruturais, templatesVariaveis,
                 novo.idTemplateEstrutural(), novo.idTemplateVariavel());
-        return representacao.representar(modelos.criar(novo));
+        var chave = new ChaveModelo(novo.idModelo(), new Versao(Versao.MINIMA));
+        return representacao.representar(modelos.criar(chave, novo));
     }
 }

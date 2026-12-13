@@ -40,13 +40,15 @@ SELECT c ->> 'ordem' AS ordem, c ->> 'nome_campo' AS campo, c ->> 'aceita_nulo_v
  ORDER BY (c ->> 'ordem')::int;
 
 -- ============================================================================
--- 2. RESOLVER A VERSÃO VIGENTE (ATIVO) de um modelo
--- Devolve uma linha, ou nenhuma se não houver versão ativa.
+-- 2. LISTAR VERSÕES ATIVAS (ATIVO) de um modelo
+-- Um id_modelo pode ter várias versões ATIVO (v1.0.09): devolve uma linha por versão ativa, em ordem
+-- decrescente, ou nenhuma. Não existe "a versão vigente": quem emite informa (id_modelo, versao).
 -- ============================================================================
 
 SELECT id_modelo, versao, descricao, situacao
   FROM catalogo.modelo
- WHERE id_modelo = 'COMPPIX' AND situacao = 'ATIVO';
+ WHERE id_modelo = 'COMPPIX' AND situacao = 'ATIVO'
+ ORDER BY versao DESC;
 
 -- ============================================================================
 -- 3. LISTAR MODELOS COM SITUAÇÃO
@@ -153,9 +155,9 @@ INSERT INTO catalogo.template_estrutural_campo (id_template_estrutural, id_campo
   SELECT m.id_template_estrutural, (SELECT id_campo FROM catalogo.campo WHERE nome_campo = 'codigo_barras'), 5, 1
     FROM catalogo.modelo m WHERE m.id_modelo = 'COMPBOL' AND m.versao = 2;
 
--- Para ativar a v2, a v1 precisa ser inativada antes (no máximo uma versão ATIVO por modelo)
-UPDATE catalogo.modelo SET situacao = 'INATIVO' WHERE id_modelo = 'COMPBOL' AND versao = 1;
-UPDATE catalogo.modelo SET situacao = 'ATIVO'   WHERE id_modelo = 'COMPBOL' AND versao = 2
+-- Ativar a v2 não inativa a v1: um id_modelo pode ter várias versões ATIVO (v1.0.09).
+-- Inativar a v1 é uma decisão separada (ATIVO -> INATIVO).
+UPDATE catalogo.modelo SET situacao = 'ATIVO' WHERE id_modelo = 'COMPBOL' AND versao = 2
 RETURNING id_modelo, versao, situacao;
 
 -- ============================================================================

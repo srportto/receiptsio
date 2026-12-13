@@ -1,0 +1,49 @@
+meta {
+  name: Clonar COMPPIX v2 em nova versão (201)
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/modelos/COMPPIX/versoes/2/clones
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  Idempotency-Key: clone-comppix-{{sufixo}}
+}
+
+body:json {
+  {
+    "descricao": "Comprovante de PIX (v3, clone)"
+  }
+}
+
+script:post-response {
+  // a versão é atribuída pelo backend (máximo + 1); guarda para os passos seguintes
+  bru.setVar("versaoClone", res.body.versao);
+  bru.setVar("etagClone", res.headers["etag"]);
+  bru.setVar("idTemplateEstruturalClone", res.body.idTemplateEstrutural);
+  bru.setVar("idTemplateVariavelClone", res.body.idTemplateVariavel);
+}
+
+tests {
+  test("201 em RASCUNHO, na versão seguinte, com cópias dos templates", function () {
+    expect(res.status).to.equal(201);
+    expect(res.body.idModelo).to.equal("COMPPIX");
+    expect(res.body.versao).to.be.greaterThan(2);
+    expect(res.body.situacao).to.equal("RASCUNHO");
+    expect(res.body.descricao).to.equal("Comprovante de PIX (v3, clone)");
+    expect(res.body.idTemplateEstrutural).to.be.a("string");
+    expect(res.body.idTemplateVariavel).to.be.a("string");
+    expect(res.headers["location"]).to.equal("/modelos/COMPPIX/versoes/" + res.body.versao);
+    expect(res.headers["etag"]).to.match(/^"[0-9]+"$/);
+  });
+}
+
+docs {
+  Clona COMPPIX v2 (ATIVO no seed). Os templates do clone são cópias novas, em RASCUNHO, com ids diferentes dos da
+  origem. Guarda versão, ETag e ids das partes para os passos de edição e publicação.
+}

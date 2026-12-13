@@ -1,5 +1,5 @@
 meta {
-  name: Criar modelo já existente - COMPPIX v2 (409)
+  name: Criar modelo com idModelo já existente - COMPPIX (409 indica o clone)
   type: http
   seq: 7
 }
@@ -17,14 +17,21 @@ headers {
 body:json {
   {
     "idModelo": "COMPPIX",
-    "versao": 2,
-    "descricao": "Tentativa de recriar a versão vigente"
+    "descricao": "Tentativa de recriar um idModelo que já tem versões"
   }
 }
 
 tests {
-  test("409 Problem Details", function () {
+  test("409 Problem Details com detail apontando o clone", function () {
     expect(res.status).to.equal(409);
     expect(res.headers["content-type"]).to.contain("application/problem+json");
+    expect(res.body.status).to.equal(409);
+    expect(res.body.detail).to.contain("COMPPIX");
+    expect(res.body.detail).to.contain("clones");
   });
+}
+
+docs {
+  POST /modelos não aceita versão: um idModelo que já existe responde 409 e o detail indica a rota de clone, que é
+  a forma de criar a próxima versão.
 }

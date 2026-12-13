@@ -1,0 +1,27 @@
+meta {
+  name: Listar ATIVO na query - duas versões de COMPPIX (200)
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{queryBaseUrl}}/modelos?situacao=ATIVO&size=100
+  body: none
+  auth: none
+}
+
+tests {
+  test("COMPPIX tem a v2 do seed e a versão clonada, ambas ATIVO", function () {
+    expect(res.status).to.equal(200);
+    const comppix = res.body.items.filter(m => m.idModelo === "COMPPIX");
+    const versoes = comppix.map(m => m.versao);
+    expect(versoes).to.include(2);
+    expect(versoes).to.include(Number(bru.getVar("versaoClone")));
+    comppix.forEach(m => expect(m.situacao).to.equal("ATIVO"));
+  });
+}
+
+docs {
+  Usa a gestao-comprovantesquery (queryBaseUrl). Prova que publicar não inativa a versão vigente: um idModelo pode
+  ter várias versões ATIVO.
+}

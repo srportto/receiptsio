@@ -1,11 +1,15 @@
 openapi: 3.1.0
 info:
   title: gestao-comprovantescommand
-  version: 1.0.0
+  version: 2.0.0
   description: |
     API REST de **escrita** do catálogo de modelos de comprovante (schema `catalogo` do PostgreSQL).
     Atende a tela web de administração na montagem de modelos em rascunho: campos, templates
     (estrutural e variável), associações campo-template e o próprio modelo.
+
+    Histórico: **2.0.0** (BREAKING) — `POST /modelos` deixa de aceitar `versao` (a versão é atribuída pelo backend;
+    um `idModelo` existente responde 409 e indica o clone). Novas rotas: clone, publicação e `PATCH` de template
+    variável.
 
     Este arquivo é a **fonte da verdade do contrato**. A aplicação não carrega anotações OpenAPI:
     ela implementa este contrato, e os testes de contrato o validam.
@@ -14,18 +18,18 @@ info:
     - **Criação idempotente:** todo `POST` exige `Idempotency-Key`. Mesma chave + mesmo corpo na mesma rota
       devolve a resposta original (status, `Location`, `ETag` e corpo) por pelo menos 24 h; mesma chave com
       corpo diferente responde 422; sem a chave, 400.
-    - **Concorrência otimista:** toda alteração (`PATCH`, `PUT …/campos`) exige `If-Match` com o `ETag` atual.
+    - **Concorrência otimista:** toda alteração (`PATCH`, `PUT …/campos`, `POST …/publicacao`) exige `If-Match` com o `ETag` atual.
       Sem o header, 428; com `ETag` desatualizado, 412. O `ETag` é forte e vale `"<dataVersion>"` do recurso.
-    - **Somente rascunho:** modelo `ATIVO`/`INATIVO` e template `PUBLICADO` são imutáveis (409). Nenhuma rota
-      altera `situacao`; enviá-la no corpo é propriedade desconhecida (400).
+    - **Somente rascunho:** modelo `ATIVO`/`INATIVO` e template `PUBLICADO` são imutáveis (409). A `situacao` só
+      muda pela publicação (`POST …/publicacao`); enviá-la em corpo de requisição é propriedade desconhecida (400).
     - **Entrada estrita:** propriedade desconhecida no corpo é rejeitada (400). Todos os erros de formato da
       requisição vêm juntos em `errors[]`. Corpo acima de 64 KB responde 413.
     - **Sobrecarga e banco:** banco indisponível, pool esgotado, tempo de consulta/lock excedido, deadlock ou
       falha de serialização respondem 503 com `Retry-After`. A aplicação não repete internamente: o cliente
       repete com a mesma `Idempotency-Key` ou o mesmo `If-Match`.
 
-    Fora de escopo: publicar modelo, alterar template variável ou campo, excluir recursos, listagens
-    (cabem à `gestao-comprovantesquery`), autenticação, autorização e CORS (camada web/gateway).
+    Fora de escopo: inativar e reativar modelo, clonar para outro `idModelo`, alterar campo, excluir recursos,
+    listagens (cabem à `gestao-comprovantesquery`), autenticação, autorização e CORS (camada web/gateway).
 
     Erros seguem a RFC 9457 (`application/problem+json`).
 servers:
@@ -325,7 +329,7 @@ paths:
               example:
                 idTemplate: 019ab5c0-1a2b-7c3d-8e4f-000000000203
                 nome: Variáveis PIX v2
-                descricao: Campos opcionais do comprovante PIX (versão vigente)
+                descricao: Campos opcionais do comprovante PIX (versão publicada)
                 situacao: PUBLICADO
                 dataHoraCriacao: '2026-11-22T15:00:00-03:00'
                 dataHoraAtualizacao: '2026-11-22T15:00:00-03:00'
@@ -337,6 +341,50 @@ paths:
                   - { idCampo: 2, nomeCampo: data_hora_transacao, tipoDado: DATA_HORA, ordem: 5, aceitaNuloVazio: true, descricaoCampoTemplate: Data e hora do agendamento (quando houver), descricaoBase: Data e hora da transação (fuso de São Paulo), descricaoEfetiva: Data e hora do agendamento (quando houver) }
         '400': { $ref: '#/components/responses/RequisicaoInvalida' }
         '404': { $ref: '#/components/responses/TemplateNaoEncontrado' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+        '503': { $ref: '#/components/responses/Indisponivel' }
+
+    patch:
+      tags: [Templates variáveis]
+      operationId: alterarTemplateVariavel
+      summary: Altera nome e descrição de um template variável em rascunho (JSON Merge Patch)
+      description: |
+        Mesma semântica do `PATCH /templates-estruturais/{idTemplate}`: propriedade ausente = inalterada;
+        `descricao: null` limpa a descrição; `nome` não aceita nulo. Template `PUBLICADO` responde 409 (crie outro
+        template). Se a situação estiver defasada e o banco rejeitar a alteração por modelo publicado, a resposta é a
+        mesma 409.
+      parameters:
+        - $ref: '#/components/parameters/IdTemplatePath'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: { $ref: '#/components/schemas/TemplateAlteracao' }
+            example: { nome: Variáveis PIX v4 (revisada) }
+      responses:
+        '200':
+          description: Template alterado, com novo `ETag` e `dataHoraAtualizacao` renovada.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TemplateVariavel' }
+              example:
+                idTemplate: 019ad0c0-0000-7000-8000-0000000000b3
+                nome: Variáveis PIX v4 (revisada)
+                descricao: null
+                situacao: RASCUNHO
+                dataHoraCriacao: '2026-12-13T10:00:00-03:00'
+                dataHoraAtualizacao: '2026-12-13T10:05:00-03:00'
+                campos: []
+        '400': { $ref: '#/components/responses/RequisicaoInvalida' }
+        '404': { $ref: '#/components/responses/TemplateNaoEncontrado' }
+        '409': { $ref: '#/components/responses/TemplatePublicado' }
+        '412': { $ref: '#/components/responses/VersaoDesatualizada' }
+        '413': { $ref: '#/components/responses/CorpoGrandeDemais' }
+        '415': { $ref: '#/components/responses/TipoDeMidiaNaoSuportado' }
+        '428': { $ref: '#/components/responses/IfMatchAusente' }
         '500': { $ref: '#/components/responses/ErroInterno' }
         '503': { $ref: '#/components/responses/Indisponivel' }
 
@@ -385,9 +433,12 @@ paths:
       operationId: criarModelo
       summary: Cria um modelo, sempre em rascunho
       description: |
+        A versão é sempre 1: é atribuída pelo backend, e `versao` no corpo é propriedade desconhecida (400).
+        Se o `idModelo` já existe em qualquer versão, responde 409; para a próxima versão, use
+        `POST /modelos/{idModelo}/versoes/{versao}/clones`.
         Os templates são opcionais (o modelo pode nascer sem partes) e podem estar em `RASCUNHO` ou
         `PUBLICADO`: referenciar um template publicado não o altera. Template informado e inexistente
-        responde 422 apontando a propriedade. A chave `(idModelo, versao)` já existente responde 409.
+        responde 422 apontando a propriedade.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -398,18 +449,19 @@ paths:
             examples:
               sem-partes:
                 summary: Modelo só com a descrição
-                value: { idModelo: COMPDOC, versao: 1, descricao: Comprovante de DOC (v1) }
+                value: { idModelo: COMPDOC, descricao: Comprovante de DOC (v1) }
               com-partes:
                 summary: Modelo com os dois templates
                 value:
                   idModelo: COMPDOC
-                  versao: 1
                   descricao: Comprovante de DOC (v1)
                   idTemplateEstrutural: 019ac9a0-7b1e-7c3d-9f00-0000000000a1
                   idTemplateVariavel: 019ac9a0-7b1e-7c3d-9f00-0000000000b2
       responses:
         '201':
-          description: Modelo criado em `RASCUNHO` (ou resposta original repetida).
+          description: |
+            Modelo criado em `RASCUNHO`, na versão 1 (ou resposta original repetida). `Location` aponta para
+            `/modelos/{idModelo}/versoes/1`.
           headers:
             Location: { $ref: '#/components/headers/Location' }
             ETag: { $ref: '#/components/headers/ETag' }
@@ -427,7 +479,9 @@ paths:
                 dataHoraAtualizacao: '2026-11-28T10:05:00-03:00'
         '400': { $ref: '#/components/responses/RequisicaoInvalida' }
         '409':
-          description: A versão `(idModelo, versao)` já existe, ou a mesma `Idempotency-Key` está em processamento.
+          description: |
+            O `idModelo` já existe em alguma versão, ou a mesma `Idempotency-Key` está em processamento.
+            Nada é criado.
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
@@ -435,7 +489,7 @@ paths:
                 type: about:blank
                 title: Modelo já existe
                 status: 409
-                detail: Já existe o modelo COMPPIX versão 2.
+                detail: 'Modelo COMPPIX já existe. Para criar outra versão, clone uma existente com POST /modelos/COMPPIX/versoes/{versao}/clones'
         '413': { $ref: '#/components/responses/CorpoGrandeDemais' }
         '415': { $ref: '#/components/responses/TipoDeMidiaNaoSuportado' }
         '422': { $ref: '#/components/responses/ReferenciaInexistenteOuChaveReutilizada' }
@@ -539,6 +593,193 @@ paths:
         '500': { $ref: '#/components/responses/ErroInterno' }
         '503': { $ref: '#/components/responses/Indisponivel' }
 
+  /modelos/{idModelo}/versoes/{versao}/clones:
+    post:
+      tags: [Modelos]
+      operationId: clonarModelo
+      summary: Clona uma versão numa nova versão em rascunho (próxima versão do mesmo `idModelo`)
+      description: |
+        Cria, numa única transação, o modelo `RASCUNHO` com a próxima versão (maior versão existente mais 1) a partir
+        da versão de origem, identificada pelo path.
+
+        Para cada template da origem, cria um template novo do mesmo tipo, em `RASCUNHO`, com id novo, a descrição da
+        origem e o nome da origem acrescido de ` (cópia v<N>)`, em que `<N>` é a versão nova. Se o nome resultante
+        passar de 100 caracteres, o nome da origem é truncado antes do sufixo. As associações (`idCampo`, `ordem`,
+        `aceitaNuloVazio`, `posicaoIndexador` e `descricaoCampoTemplate`) são copiadas. Os campos não são copiados: são
+        referenciados, pois o catálogo de campos é global. Uma origem sem template gera um clone sem aquele template.
+
+        A origem pode estar em qualquer situação (`RASCUNHO`, `ATIVO` ou `INATIVO`) e permanece inalterada, com o mesmo
+        `ETag` dos templates. A `descricao` do modelo novo é a do corpo ou, se ausente, a da origem; depois ela e os
+        nomes dos templates copiados podem ser editados pelos `PATCH` (com o `ETag` devolvido pelo clone).
+
+        A versão é calculada e inserida serializadas por `idModelo`. Sem retry interno: o cliente repete com a mesma
+        `Idempotency-Key`, e a resposta original volta sem nova cópia.
+      parameters:
+        - $ref: '#/components/parameters/IdModeloPath'
+        - $ref: '#/components/parameters/VersaoPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClonagemModelo' }
+            examples:
+              sem-descricao:
+                summary: Sem descrição (vale a da origem)
+                value: {}
+              com-descricao:
+                summary: Com descrição própria
+                value: { descricao: 'PIX v4 com QR' }
+      responses:
+        '201':
+          description: Rascunho criado com a próxima versão (ou resposta original repetida para a mesma chave).
+          headers:
+            Location: { $ref: '#/components/headers/Location' }
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Modelo' }
+              example:
+                idModelo: COMPPIX
+                versao: 4
+                descricao: 'PIX v4 com QR'
+                situacao: RASCUNHO
+                idTemplateEstrutural: 019ad0c0-0000-7000-8000-000000000401
+                idTemplateVariavel: 019ad0c0-0000-7000-8000-000000000402
+                dataHoraCriacao: '2026-12-13T10:00:00-03:00'
+                dataHoraAtualizacao: '2026-12-13T10:00:00-03:00'
+        '400': { $ref: '#/components/responses/RequisicaoInvalida' }
+        '404': { $ref: '#/components/responses/ModeloNaoEncontrado' }
+        '409': { $ref: '#/components/responses/ChaveIdempotenciaEmUso' }
+        '413': { $ref: '#/components/responses/CorpoGrandeDemais' }
+        '415': { $ref: '#/components/responses/TipoDeMidiaNaoSuportado' }
+        '422':
+          description: |
+            A próxima versão passaria de 999 (`errors[].parametro = versao`), ou a `Idempotency-Key` foi reutilizada
+            com outro corpo. Nada é criado.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+              examples:
+                versoes-esgotadas:
+                  summary: Versão máxima (999) já existe
+                  value:
+                    type: about:blank
+                    title: Versões esgotadas
+                    status: 422
+                    detail: O modelo COMPPIX já tem a versão máxima (999).
+                    errors:
+                      - { parametro: versao, mensagem: 'as versões de COMPPIX se esgotaram (máximo 999)' }
+                chave-reutilizada:
+                  summary: Idempotency-Key usada com outro corpo
+                  value:
+                    type: about:blank
+                    title: Idempotency-Key reutilizada
+                    status: 422
+                    detail: A Idempotency-Key já foi usada nesta rota com outro corpo.
+        '500': { $ref: '#/components/responses/ErroInterno' }
+        '503': { $ref: '#/components/responses/Indisponivel' }
+
+  /modelos/{idModelo}/versoes/{versao}/publicacao:
+    post:
+      tags: [Modelos]
+      operationId: publicarModelo
+      summary: Publica um modelo em rascunho (`RASCUNHO` → `ATIVO`)
+      description: |
+        Sem corpo. Numa única transação, trava o modelo e os templates, verifica as pré-condições, marca como
+        `PUBLICADO` cada template referenciado que ainda estiver `RASCUNHO` (incrementando a versão dele) e só então
+        leva o modelo a `ATIVO` (incrementando a versão dele). Templates já `PUBLICADO` ficam como estão.
+
+        Pré-condições, todas reportadas juntas em `errors[]` (422): template estrutural ausente
+        (`idTemplateEstrutural`), template variável ausente (`idTemplateVariavel`) e template estrutural sem campo na
+        posição de indexador 1 (`templateEstrutural.posicaoIndexador`).
+
+        **Não altera as outras versões do mesmo `idModelo`.** Publicar não inativa a versão vigente: um `idModelo` pode
+        ter várias versões `ATIVO`.
+
+        Concorrência: `If-Match` é o `ETag` do modelo (ausente: 428; desatualizado: 412).
+
+        Idempotência: o replay com a mesma `Idempotency-Key` na mesma rota devolve a resposta gravada **antes** da
+        checagem de `ETag`. Assim, um retry depois de sucesso responde a mesma 200, e não 409 nem 412. O "corpo" da
+        chave é o `If-Match`: a mesma chave com outro `If-Match` responde 422.
+      parameters:
+        - $ref: '#/components/parameters/IdModeloPath'
+        - $ref: '#/components/parameters/VersaoPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200':
+          description: Modelo `ATIVO`, com novo `ETag` (ou resposta original repetida para a mesma chave).
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Modelo' }
+              example:
+                idModelo: COMPPIX
+                versao: 4
+                descricao: 'PIX v4 com QR'
+                situacao: ATIVO
+                idTemplateEstrutural: 019ad0c0-0000-7000-8000-000000000401
+                idTemplateVariavel: 019ad0c0-0000-7000-8000-000000000402
+                dataHoraCriacao: '2026-12-13T10:00:00-03:00'
+                dataHoraAtualizacao: '2026-12-13T10:30:00-03:00'
+        '400': { $ref: '#/components/responses/RequisicaoInvalida' }
+        '404': { $ref: '#/components/responses/ModeloNaoEncontrado' }
+        '409':
+          description: |
+            Modelo já `ATIVO` ou `INATIVO`, ou publicação rejeitada pelo banco (trigger de publicação não antecipado).
+            Nada é alterado.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+              examples:
+                ja-publicado:
+                  summary: Modelo já publicado
+                  value:
+                    type: about:blank
+                    title: Modelo já publicado
+                    status: 409
+                    detail: O modelo COMPPIX versão 2 já está ATIVO.
+        '412': { $ref: '#/components/responses/VersaoDesatualizada' }
+        '422':
+          description: |
+            Pré-condições de publicação violadas, com todas em `errors[]`. Nada é alterado. Também responde 422 uma
+            `Idempotency-Key` reutilizada com outro `If-Match`.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+              examples:
+                sem-indexador-1:
+                  summary: COMPBOL v2 sem indexador na posição 1
+                  value:
+                    type: about:blank
+                    title: Pré-condições de publicação violadas
+                    status: 422
+                    detail: O modelo COMPBOL versão 2 não pode ser publicado.
+                    errors:
+                      - { parametro: 'templateEstrutural.posicaoIndexador', mensagem: 'o template estrutural não tem campo na posição de indexador 1' }
+                sem-templates:
+                  summary: Rascunho sem nenhum template
+                  value:
+                    type: about:blank
+                    title: Pré-condições de publicação violadas
+                    status: 422
+                    detail: O modelo COMPBOL versão 2 não pode ser publicado.
+                    errors:
+                      - { parametro: idTemplateEstrutural, mensagem: 'o modelo não tem template estrutural' }
+                      - { parametro: idTemplateVariavel, mensagem: 'o modelo não tem template variável' }
+                chave-reutilizada:
+                  summary: Idempotency-Key usada com outro If-Match
+                  value:
+                    type: about:blank
+                    title: Idempotency-Key reutilizada
+                    status: 422
+                    detail: A Idempotency-Key já foi usada nesta rota com outro If-Match.
+        '428': { $ref: '#/components/responses/IfMatchAusente' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+        '503': { $ref: '#/components/responses/Indisponivel' }
+
 components:
   parameters:
     IdempotencyKey:
@@ -604,7 +845,8 @@ components:
       type: string
       enum: [RASCUNHO, ATIVO, INATIVO]
       description: |
-        RASCUNHO = em construção; ATIVO = publicado e vigente; INATIVO = publicado e retirado.
+        RASCUNHO = em construção; ATIVO = publicado (um `idModelo` pode ter várias versões `ATIVO`; quem emite
+        informa `(idModelo, versao)`); INATIVO = publicado e retirado.
         Clientes devem tolerar valores novos no futuro.
     SituacaoTemplate:
       type: string
@@ -745,10 +987,9 @@ components:
     ModeloCriacao:
       type: object
       additionalProperties: false
-      required: [idModelo, versao, descricao]
+      required: [idModelo, descricao]
       properties:
         idModelo: { $ref: '#/components/schemas/IdModelo' }
-        versao: { $ref: '#/components/schemas/Versao' }
         descricao:
           allOf:
             - { $ref: '#/components/schemas/Descricao' }
@@ -762,6 +1003,17 @@ components:
           oneOf:
             - { $ref: '#/components/schemas/IdTemplate' }
             - { type: 'null' }
+
+    ClonagemModelo:
+      type: object
+      additionalProperties: false
+      description: Corpo opcional do clone. Sem `descricao`, o modelo novo herda a da origem.
+      properties:
+        descricao:
+          allOf:
+            - { $ref: '#/components/schemas/Descricao' }
+          minLength: 1
+          pattern: '\S'
 
     ModeloAlteracao:
       type: object
@@ -924,7 +1176,7 @@ components:
           schema: { $ref: '#/components/schemas/ProblemDetails' }
           examples:
             varios-erros:
-              summary: POST /modelos com idModelo "comp pix" e versao 0
+              summary: POST /modelos com idModelo "comp pix" e descricao em branco
               value:
                 type: about:blank
                 title: Requisição inválida
@@ -932,7 +1184,7 @@ components:
                 detail: Um ou mais parâmetros são inválidos.
                 errors:
                   - { parametro: idModelo, mensagem: 'deve casar com ^[A-Z0-9_]{1,10}$' }
-                  - { parametro: versao, mensagem: deve ser no mínimo 1 }
+                  - { parametro: descricao, mensagem: 'deve casar com \S' }
             propriedade-desconhecida:
               summary: Corpo com situacao
               value:

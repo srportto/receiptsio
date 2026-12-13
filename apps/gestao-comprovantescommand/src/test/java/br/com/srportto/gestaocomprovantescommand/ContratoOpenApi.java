@@ -21,7 +21,8 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
  * <p>{@link #conferir} é chamado pelo {@link ClienteApi} em TODA resposta: acha a operação do contrato pelo método e
  * pelo caminho, exige que o status esteja documentado, que os headers obrigatórios (ETag, Location, Retry-After)
  * estejam presentes, que o Content-Type seja o declarado e que o corpo cumpra o schema. Assim a validação não depende
- * de cada teste lembrar de chamá-la. Rotas fora do contrato (smoke, actuator, rotas só dos testes) são ignoradas.
+ * de cada teste lembrar de chamá-la. Rota fora do contrato falha, salvo as operacionais listadas em
+ * {@link #rotaForaDoContratoIntencional}.
  *
  * <p>O OpenAPI 3.1 usa JSON Schema 2020-12. Cada schema nomeado vira a raiz de um documento que carrega
  * {@code components} junto, para que os {@code $ref} internos continuem resolvendo.
@@ -67,7 +68,10 @@ public final class ContratoOpenApi {
         String rota = caminho.split("\\?")[0];
         JsonNode operacao = operacao(metodo, rota);
         if (operacao == null) {
-            return;
+            if (rotaForaDoContratoIntencional(rota)) {
+                return;
+            }
+            throw new AssertionError("rota fora do contrato: " + metodo + " " + rota);
         }
         String onde = metodo + " " + caminho + " → " + status;
         JsonNode resposta = operacao.path("responses").get(String.valueOf(status));
@@ -96,6 +100,15 @@ public final class ContratoOpenApi {
         if (!erros.isEmpty()) {
             throw new AssertionError(onde + ": corpo fora do schema " + schema + ": " + erros + ". Corpo: " + corpo);
         }
+    }
+
+    /**
+     * Rotas deliberadamente fora do contrato de negócio: operacionais (actuator e o smoke {@code /disponibilidade}) e
+     * o controller de eco definido só nos testes ({@code EntradaEstritaTest}).
+     */
+    private static boolean rotaForaDoContratoIntencional(String rota) {
+        return rota.startsWith("/actuator/") || rota.equals("/actuator") || rota.equals("/disponibilidade")
+                || rota.equals("/eco") || rota.equals("/explode");
     }
 
     private static JsonNode operacao(String metodo, String rota) {

@@ -21,7 +21,7 @@ class ErrosJuntosApiTest extends ApiTest {
     }
 
     @Test
-    @DisplayName("POST /modelos com idModelo inválido, versão 0 e situacao: os três erros juntos, nada gravado")
+    @DisplayName("POST /modelos com idModelo inválido, versão no corpo e situacao: os três erros juntos, nada gravado")
     void criarModelo() {
         var resposta = api.post("/modelos", "{\"idModelo\":\"comp pix\",\"versao\":0,"
                 + "\"descricao\":\"Vários erros juntos\",\"situacao\":\"ATIVO\"}", comChave()).status(400);
@@ -40,9 +40,9 @@ class ErrosJuntosApiTest extends ApiTest {
     @Test
     @DisplayName("Tipo errado num campo e valor inválido noutro: os dois erros, sem repetir o parâmetro do tipo errado")
     void tipoErradoEValorInvalido() {
-        var resposta = api.post("/modelos", "{\"idModelo\":\"comp pix\",\"versao\":\"1\",\"descricao\":\"x\"}",
+        var resposta = api.post("/modelos", "{\"idModelo\":\"comp pix\",\"descricao\":5}",
                 comChave()).status(400);
-        assertEquals(Set.of("idModelo", "versao"), conjunto(resposta.parametros()));
+        assertEquals(Set.of("idModelo", "descricao"), conjunto(resposta.parametros()));
     }
 
     @Test
@@ -57,7 +57,7 @@ class ErrosJuntosApiTest extends ApiTest {
     @Test
     @DisplayName("PATCH de modelo com situacao e descrição nula: os dois erros juntos")
     void alterarModelo() {
-        String etag = api.post("/modelos", "{\"idModelo\":\"MODJUNTO\",\"versao\":1,\"descricao\":\"x\"}",
+        String etag = api.post("/modelos", "{\"idModelo\":\"MODJUNTO\",\"descricao\":\"x\"}",
                 comChave()).status(201).etag();
         var resposta = api.patch("/modelos/MODJUNTO/versoes/1", "{\"descricao\":null,\"situacao\":\"ATIVO\"}",
                 ifMatch(etag)).status(400);

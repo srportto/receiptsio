@@ -8,6 +8,7 @@ import br.com.srportto.gestaocomprovantescommand.domain.exception.ChaveIdempoten
 import br.com.srportto.gestaocomprovantescommand.domain.exception.ConflitoException;
 import br.com.srportto.gestaocomprovantescommand.domain.exception.EntradaInvalidaException;
 import br.com.srportto.gestaocomprovantescommand.domain.exception.ModeloPublicadoException;
+import br.com.srportto.gestaocomprovantescommand.domain.exception.PrecondicaoNaoAtendidaException;
 import br.com.srportto.gestaocomprovantescommand.domain.exception.RecursoNaoEncontradoException;
 import br.com.srportto.gestaocomprovantescommand.domain.exception.ReferenciaInexistenteException;
 import br.com.srportto.gestaocomprovantescommand.domain.exception.TemplatePublicadoException;
@@ -79,6 +80,12 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(RecursoNaoEncontradoException.class)
     public ProblemDetail naoEncontrado(RecursoNaoEncontradoException erro) {
         return problema(HttpStatus.NOT_FOUND, "Recurso não encontrado", erro.getMessage());
+    }
+
+    @ExceptionHandler(PrecondicaoNaoAtendidaException.class)
+    public ProblemDetail preCondicaoNaoAtendida(PrecondicaoNaoAtendidaException erro) {
+        return comErros(HttpStatus.UNPROCESSABLE_CONTENT, "Pré-condição não atendida",
+                "Um ou mais pré-requisitos da operação não são atendidos.", erro.erros());
     }
 
     @ExceptionHandler(ReferenciaInexistenteException.class)

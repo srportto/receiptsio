@@ -1,7 +1,7 @@
 # Sumário de Implementação: Catálogo de Modelos de Comprovante (PostgreSQL local)
 
 **Repositório:** receiptsio · **Banco:** PostgreSQL 18 em Docker (`infra/local/postgres`)
-**Estado:** ✅ catálogo implementado, corrigido e comprovado; API de consulta `gestao-comprovantesquery` (2026-11-22, auditada e arquivada em 2026-11-28); API de escrita `gestao-comprovantescommand` e migration `v1.0.08` (2026-11-28)
+**Estado:** ✅ catálogo implementado, corrigido e comprovado; API de consulta `gestao-comprovantesquery` (2026-11-22, auditada e arquivada em 2026-11-28); API de escrita `gestao-comprovantescommand` e migration `v1.0.08` (2026-11-28); clone, publicação e várias versões ativas com migration `v1.0.09` (2026-12-13)
 
 Duas changes OpenSpec construíram o catálogo. A segunda existe porque a primeira foi arquivada com todas as tarefas marcadas, mas um banco que **não subia** (validação real em 2026-11-22).
 
@@ -17,7 +17,8 @@ A explicação do modelo e a aderência ao `docs/` estão em `infra/local/postgr
 ## 1. Estado atual do catálogo
 
 - **Schema `catalogo`:** `campo`, `template_estrutural`, `template_estrutural_campo`, `template_variavel`, `template_variavel_campo`, `modelo` e a view `vw_modelo_completo` (fonte de carga do cache).
-- **9 migrations** (`v1.0.00` … `v1.0.08`), aplicadas pelo entrypoint do Docker na primeira subida.
+- **10 migrations** (`v1.0.00` … `v1.0.09`), aplicadas pelo entrypoint do Docker na primeira subida.
+- **Várias versões `ATIVO` por `idModelo` (`v1.0.09`):** o índice `uk_modelo_ativo` foi removido e `catalogo_escrita` ganhou `UPDATE (situacao)` nos templates (para a publicação marcá-los `PUBLICADO`).
 - **Situação do template (`v1.0.08`):** `RASCUNHO` | `PUBLICADO`, com backfill a partir dos modelos publicados; modelo `RASCUNHO` pode não ter templates (`ck_modelo_publicado_com_templates`); unicidade de `ordem` e `posicao_indexador` verificada no commit (`DEFERRABLE INITIALLY DEFERRED`); view com `LEFT JOIN`; tabela `chave_idempotencia`.
 - **Lock otimista:** coluna `data_version` (não `version`) em `campo`, `template_estrutural`, `template_variavel` e `modelo`.
 - **Sem trigger de auditoria:** o banco só preenche `data_hora_criacao`/`data_hora_atualizacao` no INSERT (`DEFAULT now()`); a aplicação renova `data_hora_atualizacao` e `data_version` a cada UPDATE. `data_hora_criacao` é protegida por privilégio de coluna.
@@ -82,7 +83,7 @@ Cinco grupos, 18 tarefas: limpeza da infra legada e isolamento de nomes; verific
 ## 4. Arquivos
 
 ### `infra/local/postgres/`
-- `migrations/v1.0.00` … `v1.0.08` — extensões/schema/timezone; `campo`; templates estrutural e variável; `modelo` + view; triggers; roles; seed; situação do template, rascunho sem partes, constraints deferidas e idempotência.
+- `migrations/v1.0.00` … `v1.0.09` — extensões/schema/timezone; `campo`; templates estrutural e variável; `modelo` + view; triggers; roles; seed; situação do template, rascunho sem partes, constraints deferidas e idempotência; várias versões ativas e publicação.
 - `verificar-catalogo.sql` — 98 cenários, SQLSTATE exato, falha com saída 3.
 - `verificar-concorrencia.sh` — publicar × editar com duas sessões reais.
 - `exemplos-queries.sql` — consultas e regras em ação, numa transação revertida.
@@ -133,6 +134,27 @@ Java 25 + Spring Boot 4, hexagonal, `JdbcClient` com SQL explícito. Detalhes e 
   partes) e trazem `situacao`. `mvn clean verify`: 137 testes verdes.
 - **Não incluído:** pipeline da aplicação.
 
+### 6.1 Listagens de campos e templates (change `gestao-comprovantesquery-listagens`, 2026-12-13)
+
+Cinco rotas GET somadas à query, para a tela de administração listar e detalhar campos e templates. Contrato em
+`docs/contratos-rest/gestao-comprovantesquery/openapi.yaml`; coleção Bruno com as pastas `campos/` e `templates/`.
+
+- **Rotas:** `GET /campos` (filtros `nome` e `tipoDado`, paginação); `GET /templates-estruturais` e `GET /templates-variaveis`
+  (filtros `situacao` RASCUNHO|PUBLICADO e `nome`, paginação, item com `quantidadeCampos`); `GET /templates-estruturais/{idTemplate}`
+  e `GET /templates-variaveis/{idTemplate}` (campos em `ordem`, `modelosQueUsam`). 404 se o id não existir ou for de outro tipo.
+- **Decisões:**
+  - ordem fixa `lower(nome) COLLATE "C"` com desempate pelo id, para o resultado não depender do locale do banco;
+  - filtro `nome` com `%` e `_` tratados como literais (escapados), e `nome` vazio é 400 (não é "sem filtro");
+  - `quantidadeCampos` por subconsulta correlacionada, para o template sem campos sair com 0;
+  - `modelosQueUsam` com teto de 200 itens e `modelosQueUsamTruncado` indicando o corte;
+  - sem `ETag` nas rotas de consulta: a edição com `If-Match` é da `gestao-comprovantescommand`;
+  - `LeituraCatalogo` compartilhado entre as rotas novas e as de `modelos`, com a mesma role `catalogo_leitura` e as mesmas
+    proteções (pool, `query-timeout`, 503 com `Retry-After`).
+- **Provas:** suíte da aplicação com 222 testes verdes (222/222), incluindo a validação de cada resposta contra o `openapi.yaml`.
+- **Ponta a ponta (2026-12-13):** `curl` contra a aplicação de pé (porta 9080) e o banco do compose, com os status conferidos
+  (saída em `C:\Users\Caiqu\AppData\Local\Temp\claude\acd3dba5fc84f60d\8d1b7c7c-a873-4bab-b06a-6b08b89112b4\scratchpad\e2e-query-listagens.txt`).
+  O CLI do Bruno não foi executado (o `npx` é bloqueado no ambiente).
+
 ## 7. Aplicação de escrita: `gestao-comprovantescommand` e migration `v1.0.08` (change `gestao-comprovantescommand`)
 
 API REST de **escrita** do catálogo para montar modelos em rascunho (`apps/gestao-comprovantescommand`, porta 9081). Java 25 + Spring
@@ -170,10 +192,58 @@ contrato em `docs/contratos-rest/gestao-comprovantescommand/` (`openapi.yaml` + 
   catálogo, inclusive a futura publicação, deve manter essa garantia no próprio código.
 - **Pendência registrada:** `type` dos Problem Details é `about:blank` (os 409 se distinguem pelo `title`).
 
+### 7.1 Clone, publicação e várias versões ativas (change `gestao-comprovantescommand-publicacao-clone`, 2026-12-13)
+
+Fecha o ciclo de vida de um modelo: clonar uma versão para começar a próxima, editar o rascunho e publicar. Contrato
+`docs/contratos-rest/gestao-comprovantescommand/openapi.yaml` 2.0.0.
+
+- **Rotas novas:** `POST /modelos/{idModelo}/versoes/{versao}/clones` (corpo opcional `{descricao}`, `Idempotency-Key`, 201 + `Location`
+  + `ETag`); `POST /modelos/{idModelo}/versoes/{versao}/publicacao` (sem corpo, `If-Match` e `Idempotency-Key`, 200 com `ETag`);
+  `PATCH /templates-variaveis/{idTemplate}` (merge patch com `If-Match`, por simetria com o estrutural).
+- **BREAKING `POST /modelos`:** `versao` saiu do corpo (propriedade desconhecida = 400). Um `idModelo` novo nasce na versão 1; um
+  `idModelo` existente responde 409 com `detail` que indica o clone.
+- **Decisões do dono do produto:** clonar **copia** os dois templates (ids novos, `RASCUNHO`, mesmas associações); os campos não são
+  copiados (catálogo global); a origem pode estar em qualquer situação. Publicar **não** inativa as outras versões. A versão é
+  calculada pelo backend (máximo + 1, serializada por `idModelo`); passar de 999 = 422.
+- **Publicação:** numa transação, trava modelo e templates, valida as pré-condições (422 com todas em `errors[]`), marca os templates
+  `RASCUNHO` como `PUBLICADO` e só então leva o modelo a `ATIVO`.
+- **Banco (`v1.0.09`):** índice `uk_modelo_ativo` removido; `UPDATE (situacao)` concedido à `catalogo_escrita` nos templates.
+- **Testes:** command com 41 suítes e 279 testes verdes. O teste de contrato (`ContratoOpenApi`) passou a falhar em rota fora do
+  contrato; ficam de fora só as rotas operacionais (`/actuator/**`, `/disponibilidade`) e as rotas de eco definidas nos testes.
+- **Provas (2026-12-13):** `mvn verify` da command com 279 testes e 0 falhas, erros ou ignorados; `mvn verify` da query com 235 testes
+  e 0 falhas, erros ou ignorados. Ponta a ponta com banco descartável (migrations até a `v1.0.09`), command na 9081 e query na 9080:
+  clone de COMPPIX v2 → v4 (201), replay do clone (201 igual), renomeação do template variável (200), edição da descrição (200),
+  publicação (200 ATIVO), replay da publicação com a mesma chave (200 igual), 409 do `POST /modelos` de COMPPIX, 412 com ETag velho,
+  e a query com COMPPIX v2 e v4 ambas `ATIVO`. O CLI do Bruno não foi executado (o `npx` é bloqueado no ambiente): o mesmo fluxo foi
+  rodado por `curl`, com a saída em `C:\Users\Caiqu\AppData\Local\Temp\claude\acd3dba5fc84f60d\8d1b7c7c-a873-4bab-b06a-6b08b89112b4\scratchpad\e2e-curl.log`.
+
+### 7.2 Portal web de gestão (change `gestao-comprovantesweb`, 2026-12-13)
+
+Portal protótipo de uso local em `apps/gestao-comprovantesweb` (Vite + React + TypeScript estrito, Mantine, TanStack Query, Zod,
+openapi-fetch). Detalhes, comandos e ordem de subida em `apps/gestao-comprovantesweb/README.md`.
+
+- **O que entrega:** lista de modelos com filtros e página na URL; detalhe com templates, campos, descrição efetiva e checklist de
+  publicação; telas de campos e de templates; novo modelo; editor do rascunho (descrição, criar e vincular template, renomear, lista
+  de campos com indexadores); clone e publicação; tratamento de 412, 404, 409, 422 e 503 com a mesma chave de intenção.
+- **Como fala com as APIs:** só pelo proxy do servidor de desenvolvimento (`/api/query` → 9080, `/api/command` → 9081). Sem CORS nas
+  APIs. Chave `Idempotency-Key` por intenção, `If-Match` com o último `ETag`, erros RFC 9457 convertidos em `ErroApi`.
+- **Testes:** 90 testes em 13 arquivos, todos verdes (Vitest, Testing Library, MSW). `typecheck` e `lint` sem erros; a verificação
+  dos tipos gerados (`verificar:api`) confirma que `src/api/gerado` está em dia com os dois contratos.
+- **Ponta a ponta (banco descartável, até a `v1.0.09`, as três aplicações de pé, `curl` pelo proxy do portal):** seed com
+  `COMPPIX` v2, `COMPTED` v1 e `COMPBOL` v1 ativos; clone de `COMPPIX` v2 → v4 (201); descrição alterada, templates renomeados,
+  `canal_pagamento` adicionado no fim da lista do variável e v4 publicada, com v2 e v4 `ATIVO` na query; publicação de `COMPBOL` v2
+  recusada com 422 em `templateEstrutural.posicaoIndexador`; duas abas com o mesmo `ETag` (200 e 412). Com a command parada, o
+  `POST` de modelo e de template devolveu 502 do proxy (não o 503 da API), tratado pelo portal como erro inesperado; após a volta,
+  a mesma chave gerou 201 e o replay 201 igual, com um único modelo `COMPWEB` e um único template no banco.
+- **Pendência resolvida:** o 502 do proxy com a command parada agora cai em "Serviço indisponível" com "Tentar novamente"
+  (`src/api/problema.ts` trata 502 e 504 sem Problem Details como `indisponivel`). O passo 5 foi repetido no banco descartável:
+  502 com a command parada; após a volta, 201 e replay 201 com a mesma chave, um único `COMPWEB` e um único template.
+
 ## 8. Próximos passos (fora de escopo)
 
-1. **Publicação** (`RASCUNHO → ATIVO`, `ATIVO ↔ INATIVO`): na mesma transação e antes de mudar o modelo, marcar os templates `PUBLICADO` incrementando `data_version` (contrato herdado, D4 da change `gestao-comprovantescommand`); conceder `UPDATE (situacao)` à role de escrita.
+1. ~~**Publicação**~~ entregue na change `gestao-comprovantescommand-publicacao-clone` (seção 7.1). Pendente: `ATIVO ↔ INATIVO` (inativar uma versão) não tem rota.
 2. Carregador de cache (Redis/Valkey) com a role `catalogo_leitura`, lendo `vw_modelo_completo` só de versões publicadas.
 3. Emissão de comprovante (NoSQL) referenciando `(id_modelo, versao)`.
 4. CI com os dois verificadores de banco e o `mvn verify` da query e da command (exige a imagem do banco construída).
-5. Pipeline das duas aplicações; listagem de campos e templates para a tela (query).
+5. Pipeline das duas aplicações. (A listagem de campos e templates da query foi entregue na change
+   `gestao-comprovantesquery-listagens`.)

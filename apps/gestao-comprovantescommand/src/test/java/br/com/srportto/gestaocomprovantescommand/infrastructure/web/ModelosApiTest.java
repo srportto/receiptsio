@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import br.com.srportto.gestaocomprovantescommand.BancoDeTeste;
 import br.com.srportto.gestaocomprovantescommand.infrastructure.persistence.Admin;
 import java.util.List;
 import java.util.Map;
@@ -15,7 +16,7 @@ import org.junit.jupiter.api.Test;
 class ModelosApiTest extends ApiTest {
 
     private ClienteApiResposta criarModelo(String idModelo, String te, String tv) {
-        String corpo = "{\"idModelo\":\"" + idModelo + "\",\"versao\":1,\"descricao\":\"Modelo " + idModelo + "\""
+        String corpo = "{\"idModelo\":\"" + idModelo + "\",\"descricao\":\"Modelo " + idModelo + "\""
                 + (te == null ? "" : ",\"idTemplateEstrutural\":\"" + te + "\"")
                 + (tv == null ? "" : ",\"idTemplateVariavel\":\"" + tv + "\"") + "}";
         return new ClienteApiResposta(api.post("/modelos", corpo, comChave()));
@@ -28,12 +29,17 @@ class ModelosApiTest extends ApiTest {
     @Test
     @DisplayName("Modelo sem partes: 201, RASCUNHO, templates nulos, Location e ETag")
     void semPartes() {
-        var resposta = criarModelo("COMPDOC", null, null).r().status(201).cumpreContrato("Modelo");
-        assertEquals("/modelos/COMPDOC/versoes/1", resposta.cabecalho("Location"));
-        assertEquals("\"0\"", resposta.etag());
-        var json = resposta.json();
-        assertEquals("RASCUNHO", json.get("situacao").asString());
-        assertTrue(json.get("idTemplateEstrutural").isNull() && json.get("idTemplateVariavel").isNull());
+        try {
+            var resposta = criarModelo("COMPDOC", null, null).r().status(201).cumpreContrato("Modelo");
+            assertEquals("/modelos/COMPDOC/versoes/1", resposta.cabecalho("Location"));
+            assertEquals("\"0\"", resposta.etag());
+            var json = resposta.json();
+            assertEquals("RASCUNHO", json.get("situacao").asString());
+            assertEquals(1, json.get("versao").asInt());
+            assertTrue(json.get("idTemplateEstrutural").isNull() && json.get("idTemplateVariavel").isNull());
+        } finally {
+            Admin.executar("DELETE FROM catalogo.modelo WHERE id_modelo = 'COMPDOC'");
+        }
     }
 
     @Test
@@ -59,13 +65,25 @@ class ModelosApiTest extends ApiTest {
     }
 
     @Test
-    @DisplayName("Chave já existente (COMPPIX v2): 409 e o modelo existente não muda")
-    void chaveExistente() {
+    @DisplayName("idModelo já existente (COMPPIX): 409 com o detalhe do clone; nenhuma versão nova, nada muda")
+    void idModeloExistente() {
         String sql = "SELECT descricao || data_version FROM catalogo.modelo WHERE id_modelo = 'COMPPIX' AND versao = 2";
         Object antes = Admin.valor(sql);
-        api.post("/modelos", "{\"idModelo\":\"COMPPIX\",\"versao\":2,\"descricao\":\"outra\"}", comChave())
+        var resposta = api.post("/modelos", "{\"idModelo\":\"COMPPIX\",\"descricao\":\"outra\"}", comChave())
                 .status(409).cumpreContrato("ProblemDetails").semDetalhesInternos();
+        assertTrue(resposta.json().get("detail").asString().contains("POST /modelos/COMPPIX/versoes/{versao}/clones"));
         assertEquals(antes, Admin.valor(sql));
+        assertEquals(0L, Admin.numero("SELECT count(*) FROM catalogo.modelo WHERE id_modelo = 'COMPPIX' "
+                + "AND descricao = 'outra'"));
+    }
+
+    @Test
+    @DisplayName("Versão no corpo: 400 por propriedade desconhecida, nada gravado")
+    void versaoNoCorpo() {
+        var resposta = api.post("/modelos", "{\"idModelo\":\"MODVER\",\"versao\":2,\"descricao\":\"x\"}", comChave())
+                .status(400).cumpreContrato("ProblemDetails");
+        assertEquals(List.of("versao"), resposta.parametros());
+        assertEquals(0L, Admin.numero("SELECT count(*) FROM catalogo.modelo WHERE id_modelo = 'MODVER'"));
     }
 
     @Test
@@ -79,18 +97,44 @@ class ModelosApiTest extends ApiTest {
     @Test
     @DisplayName("Situação no corpo: 400 e nada gravado")
     void situacaoNoCorpo() {
-        var resposta = api.post("/modelos", "{\"idModelo\":\"MODSIT\",\"versao\":1,\"descricao\":\"x\","
+        var resposta = api.post("/modelos", "{\"idModelo\":\"MODSIT\",\"descricao\":\"x\","
                 + "\"situacao\":\"ATIVO\"}", comChave()).status(400).cumpreContrato("ProblemDetails");
         assertEquals(List.of("situacao"), resposta.parametros());
         assertEquals(0L, Admin.numero("SELECT count(*) FROM catalogo.modelo WHERE id_modelo = 'MODSIT'"));
     }
 
     @Test
-    @DisplayName("Vários erros juntos: idModelo \"comp pix\" e versão 0 no mesmo 400")
-    void variosErros() {
-        var resposta = api.post("/modelos", "{\"idModelo\":\"comp pix\",\"versao\":0,\"descricao\":\"x\"}",
+    @DisplayName("idModelo \"comp pix\": 400 apontando idModelo, nada gravado")
+    void idModeloInvalido() {
+        var resposta = api.post("/modelos", "{\"idModelo\":\"comp pix\",\"descricao\":\"x\"}",
                 comChave()).status(400).cumpreContrato("ProblemDetails");
-        assertEquals(List.of("idModelo", "versao"), resposta.parametros());
+        assertEquals(List.of("idModelo"), resposta.parametros());
+    }
+
+    @Test
+    @DisplayName("Lock do idModelo retido por outra sessão além do lock_timeout: 503 com Retry-After, nada gravado")
+    void lockDoIdModeloRetido() throws Exception {
+        try {
+            try (var conexao = BancoDeTeste.conexaoAdmin()) {
+                conexao.setAutoCommit(false);
+                try (var trava = conexao.prepareStatement("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))")) {
+                    trava.setString(1, "catalogo.modelo:MODTRAVA");
+                    trava.executeQuery().close();
+                }
+                long inicio = System.nanoTime();
+                var resposta = api.post("/modelos", "{\"idModelo\":\"MODTRAVA\",\"descricao\":\"x\"}", comChave())
+                        .status(503).cumpreContrato("ProblemDetails").semDetalhesInternos();
+                long ms = (System.nanoTime() - inicio) / 1_000_000L;
+                assertTrue(resposta.cabecalho("Retry-After").matches("[1-9][0-9]*"), resposta.cabecalho("Retry-After"));
+                assertTrue(ms >= 1_900, "respondeu antes do lock_timeout: " + ms + " ms");
+                assertTrue(ms < 4_000, "deveria responder logo após o lock_timeout: " + ms + " ms");
+                conexao.rollback();
+            }
+            // lock solto: a mesma criação passa
+            api.post("/modelos", "{\"idModelo\":\"MODTRAVA\",\"descricao\":\"x\"}", comChave()).status(201);
+        } finally {
+            Admin.executar("DELETE FROM catalogo.modelo WHERE id_modelo = 'MODTRAVA'");
+        }
     }
 
     @Test

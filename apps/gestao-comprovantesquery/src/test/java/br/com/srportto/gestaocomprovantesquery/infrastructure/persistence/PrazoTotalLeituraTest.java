@@ -86,7 +86,7 @@ class PrazoTotalLeituraTest {
         var jdbcTemplate = new JdbcTemplate(dataSource);
         jdbcTemplate.setQueryTimeout(5); // o mesmo spring.jdbc.template.query-timeout da aplicação
         var adaptador = new CatalogoModelosJdbc(JdbcClient.create(jdbcTemplate),
-                new DataSourceTransactionManager(dataSource), Duration.ofSeconds(5));
+                new LeituraCatalogo(new DataSourceTransactionManager(dataSource), Duration.ofSeconds(5)));
 
         var erro = assertThrows(CatalogoIndisponivelException.class,
                 () -> adaptador.listar(ConsultaModelos.de(null, null, null, null, null)));

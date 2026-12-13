@@ -212,4 +212,45 @@ class TemplatesApiTest extends ApiTest {
         api.put("/templates-estruturais/" + id + "/campos", lista(), java.util.Map.of()).status(428)
                 .cumpreContrato("ProblemDetails");
     }
+
+    @Test
+    @DisplayName("Renomear rascunho variável com o ETag atual: 200, novo nome e novo ETag")
+    void renomearVariavel() {
+        String id = criarVariavel("Variáveis renomear");
+        String etag = api.get("/templates-variaveis/" + id).status(200).etag();
+        var resposta = api.patch("/templates-variaveis/" + id, "{\"nome\":\"Variáveis renomeadas\",\"descricao\":\"d\"}",
+                ifMatch(etag)).status(200).cumpreContrato("TemplateVariavel");
+        assertEquals("Variáveis renomeadas", resposta.json().get("nome").asString());
+        assertEquals("d", resposta.json().get("descricao").asString());
+        assertNotEquals(etag, resposta.etag());
+    }
+
+    @Test
+    @DisplayName("Renomear template variável publicado (COMPPIX v2): 409 e nada muda")
+    void renomearVariavelPublicado() {
+        String id = templateVariavelDe("COMPPIX", 2);
+        var antes = api.get("/templates-variaveis/" + id).status(200).cumpreContrato("TemplateVariavel");
+        api.patch("/templates-variaveis/" + id, "{\"nome\":\"x\"}", ifMatch(antes.etag())).status(409)
+                .cumpreContrato("ProblemDetails").semDetalhesInternos();
+        assertEquals(antes.corpo(), api.get("/templates-variaveis/" + id).status(200).corpo());
+    }
+
+    @Test
+    @DisplayName("PATCH de template variável sem If-Match: 428")
+    void renomearVariavelSemIfMatch() {
+        String id = criarVariavel("Variáveis sem if-match");
+        api.patch("/templates-variaveis/" + id, "{\"nome\":\"x\"}", java.util.Map.of()).status(428)
+                .cumpreContrato("ProblemDetails");
+    }
+
+    @Test
+    @DisplayName("PATCH de template variável com ETag velho: 412 e a alteração do primeiro permanece")
+    void renomearVariavelVersaoDesatualizada() {
+        String id = criarVariavel("Variáveis concorrência");
+        String etagLido = api.get("/templates-variaveis/" + id).status(200).etag();
+        api.patch("/templates-variaveis/" + id, "{\"nome\":\"Primeiro\"}", ifMatch(etagLido)).status(200);
+        api.patch("/templates-variaveis/" + id, "{\"nome\":\"Segundo\"}", ifMatch(etagLido)).status(412)
+                .cumpreContrato("ProblemDetails");
+        assertEquals("Primeiro", api.get("/templates-variaveis/" + id).json().get("nome").asString());
+    }
 }

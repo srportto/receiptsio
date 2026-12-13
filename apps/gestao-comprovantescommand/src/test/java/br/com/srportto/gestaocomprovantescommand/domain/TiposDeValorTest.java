@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import br.com.srportto.gestaocomprovantescommand.domain.exception.EntradaInvalidaException;
+import br.com.srportto.gestaocomprovantescommand.domain.exception.PrecondicaoNaoAtendidaException;
 import br.com.srportto.gestaocomprovantescommand.domain.exception.ValorInvalidoException;
 import br.com.srportto.gestaocomprovantescommand.domain.model.campo.NovoCampo;
 import br.com.srportto.gestaocomprovantescommand.domain.model.idempotencia.ChaveIdempotencia;
@@ -144,10 +145,10 @@ class TiposDeValorTest {
     }
 
     @Test
-    @DisplayName("Vários erros juntos: idModelo \"comp pix\" e versão 0 saem no mesmo 400")
+    @DisplayName("idModelo \"comp pix\" recusado na criação de modelo: erro em idModelo (a versão não é entrada)")
     void variosErrosDoModelo() {
-        assertEquals(List.of("idModelo", "versao"),
-                parametros(v -> NovoModelo.de(v, "comp pix", 0, "Comprovante", null, null)));
+        assertEquals(List.of("idModelo"),
+                parametros(v -> NovoModelo.de(v, "comp pix", "Comprovante", null, null)));
     }
 
     @Test
@@ -162,5 +163,26 @@ class TiposDeValorTest {
         validar.accept(validacao);
         var erro = assertThrows(EntradaInvalidaException.class, validacao::confirmar);
         return erro.erros().stream().map(ErroValidacao::parametro).toList();
+    }
+
+    @Test
+    @DisplayName("próxima versão de um modelo sem versões é 1")
+    void proximaSemVersoes() {
+        assertEquals(1, Versao.proxima(null).valor());
+    }
+
+    @Test
+    @DisplayName("próxima versão é a maior mais 1")
+    void proximaSoma() {
+        assertEquals(4, Versao.proxima(3).valor());
+        assertEquals(999, Versao.proxima(998).valor());
+    }
+
+    @Test
+    @DisplayName("com 999 versões a próxima passa do teto: 422 com erro em versao")
+    void proximaPassaDoTeto() {
+        var erro = assertThrows(PrecondicaoNaoAtendidaException.class, () -> Versao.proxima(999));
+
+        assertEquals(List.of(new ErroValidacao("versao", "o modelo já tem 999 versões")), erro.erros());
     }
 }

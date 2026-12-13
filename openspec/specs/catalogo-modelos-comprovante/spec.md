@@ -104,25 +104,6 @@ Todo modelo publicado (`ATIVO` ou `INATIVO`) SHALL referenciar exatamente um tem
 - **WHEN** dois modelos distintos referenciam o mesmo template estrutural
 - **THEN** ambos são aceitos
 
-### Requirement: Situação do modelo e versão vigente
-O modelo SHALL ter `situacao` em `RASCUNHO`, `ATIVO` ou `INATIVO`, criado como `RASCUNHO` por padrão. No máximo uma versão por `id_modelo` MUST estar `ATIVO`. As transições permitidas são `RASCUNHO → ATIVO`, `ATIVO → INATIVO` e `INATIVO → ATIVO`. Nenhuma situação publicada volta a `RASCUNHO`, e `RASCUNHO → INATIVO` MUST ser rejeitada.
-
-#### Scenario: Duas versões ativas
-- **WHEN** `(COMPPIX, 1)` está `ATIVO` e se altera `(COMPPIX, 2)` para `ATIVO` sem inativar a versão 1
-- **THEN** a alteração é rejeitada por violação de unicidade
-
-#### Scenario: Troca de versão vigente na mesma transação
-- **WHEN** numa mesma transação `(COMPPIX, 1)` passa a `INATIVO` e depois `(COMPPIX, 2)`, existente e publicável, passa a `ATIVO`
-- **THEN** a transação é confirmada e a versão 2 é a vigente
-
-#### Scenario: Publicado volta a rascunho
-- **WHEN** se altera um modelo `ATIVO` para `RASCUNHO`
-- **THEN** a alteração é rejeitada
-
-#### Scenario: Rascunho direto para inativo
-- **WHEN** se altera um modelo `RASCUNHO` para `INATIVO`
-- **THEN** a alteração é rejeitada
-
 ### Requirement: Publicação exige indexador na posição 1
 Um modelo SHALL ficar publicado (`ATIVO` ou `INATIVO`) somente se o seu template estrutural tiver um campo na `posicao_indexador = 1`. A regra MUST valer tanto na transição `RASCUNHO → ATIVO` quanto num `INSERT` que já informe situação publicada. A validação MUST enxergar todas as alterações confirmadas no template, inclusive as feitas por transações concorrentes.
 
@@ -201,7 +182,7 @@ Todas as tabelas do catálogo, incluindo as associações template–campo, SHAL
 - **THEN** nenhum trigger altera `data_hora_atualizacao` e a função `fn_atualiza_data_hora` não existe
 
 ### Requirement: Modelo completo pode ser carregado em uma consulta
-O catálogo SHALL oferecer a view `catalogo.vw_modelo_completo`, que devolve uma linha por `(id_modelo, versao)`, inclusive para modelo `RASCUNHO` sem templates, com os campos dos dois templates em listas separadas, ordenadas por `ordem`. Cada linha MUST trazer a situação de cada template, ou nulo quando o template não está vinculado. Cada campo MUST trazer tipo, obrigatoriedade, posição de indexador (no estrutural), a descrição do template, a `descricao_base` e a descrição efetiva. Cada lista MUST ter exatamente um elemento por associação, sem duplicação entre templates; sem template, a lista é vazia. O catálogo SHALL oferecer também uma consulta que resolve a versão `ATIVO` de um `id_modelo`. Essas consultas são a fonte de carga do cache.
+O catálogo SHALL oferecer a view `catalogo.vw_modelo_completo`, que devolve uma linha por `(id_modelo, versao)`, inclusive para modelo `RASCUNHO` sem templates, com os campos dos dois templates em listas separadas, ordenadas por `ordem`. Cada linha MUST trazer a situação de cada template, ou nulo quando o template não está vinculado. Cada campo MUST trazer tipo, obrigatoriedade, posição de indexador (no estrutural), a descrição do template, a `descricao_base` e a descrição efetiva. Cada lista MUST ter exatamente um elemento por associação, sem duplicação entre templates; sem template, a lista é vazia. O catálogo SHALL oferecer também uma consulta que lista as versões `ATIVO` de um `id_modelo`. Essas consultas são a fonte de carga do cache, que é indexado por `(id_modelo, versao)`.
 
 #### Scenario: Carregar modelo para cache
 - **WHEN** se consulta `vw_modelo_completo` para um `(id_modelo, versao)` do seed
@@ -219,9 +200,9 @@ O catálogo SHALL oferecer a view `catalogo.vw_modelo_completo`, que devolve uma
 - **WHEN** se consulta `vw_modelo_completo` para `COMPPIX` v2
 - **THEN** os dois templates aparecem com situação `PUBLICADO`
 
-#### Scenario: Resolver versão vigente
-- **WHEN** se consulta a versão vigente de `COMPPIX`
-- **THEN** o resultado é a única versão em `ATIVO`, ou vazio se nenhuma estiver ativa
+#### Scenario: Listar versões ativas
+- **WHEN** `COMPPIX` v2 e v4 estão `ATIVO` e se consultam as versões ativas de `COMPPIX`
+- **THEN** o resultado traz as duas versões, em ordem decrescente de `versao`, ou vazio se nenhuma estiver ativa
 
 ### Requirement: Template tem nome obrigatório e descrição opcional
 Os templates estrutural e variável SHALL ter `nome_template` obrigatório e não vazio, e `descricao` opcional.
@@ -285,4 +266,19 @@ Os templates estrutural e variável SHALL ter `situacao` com domínio fechado `R
 #### Scenario: Backfill dos templates publicados
 - **WHEN** a migration roda sobre um banco em que um template é referenciado por modelo `ATIVO` ou `INATIVO`
 - **THEN** esse template fica `PUBLICADO`, e os templates referenciados só por modelos `RASCUNHO`, ou por nenhum, ficam `RASCUNHO`
+
+### Requirement: Situação do modelo e versões ativas
+O modelo SHALL ter `situacao` em `RASCUNHO`, `ATIVO` ou `INATIVO`, criado como `RASCUNHO` por padrão. Um `id_modelo` MAY ter várias versões `ATIVO` ao mesmo tempo: `ATIVO` significa que a versão pode ser usada para emitir comprovantes, e quem emite MUST informar `(id_modelo, versao)`. As transições permitidas são `RASCUNHO → ATIVO`, `ATIVO → INATIVO` e `INATIVO → ATIVO`. Nenhuma situação publicada volta a `RASCUNHO`, e `RASCUNHO → INATIVO` MUST ser rejeitada.
+
+#### Scenario: Duas versões ativas
+- **WHEN** `(COMPPIX, 2)` está `ATIVO` e se altera `(COMPPIX, 4)`, existente e publicável, para `ATIVO`
+- **THEN** a alteração é aceita e as duas versões ficam `ATIVO`
+
+#### Scenario: Publicado volta a rascunho
+- **WHEN** se altera um modelo `ATIVO` para `RASCUNHO`
+- **THEN** a alteração é rejeitada
+
+#### Scenario: Rascunho direto para inativo
+- **WHEN** se altera um modelo `RASCUNHO` para `INATIVO`
+- **THEN** a alteração é rejeitada
 

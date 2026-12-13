@@ -1,0 +1,35 @@
+meta {
+  name: Editar descrição da versão clonada - merge patch (200)
+  type: http
+  seq: 4
+}
+
+patch {
+  url: {{baseUrl}}/modelos/COMPPIX/versoes/{{versaoClone}}
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/merge-patch+json
+  If-Match: {{etagClone}}
+}
+
+body:json {
+  {
+    "descricao": "Comprovante de PIX (v3, revisado)"
+  }
+}
+
+script:post-response {
+  bru.setVar("etagCloneEditado", res.headers["etag"]);
+}
+
+tests {
+  test("200 com a nova descrição, ainda RASCUNHO, e novo ETag", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.descricao).to.equal("Comprovante de PIX (v3, revisado)");
+    expect(res.body.situacao).to.equal("RASCUNHO");
+    expect(res.headers["etag"]).to.not.equal(bru.getVar("etagClone"));
+  });
+}

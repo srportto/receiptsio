@@ -1,0 +1,27 @@
+meta {
+  name: Detalhar template estrutural
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/templates-estruturais/{{idTemplateEstrutural}}
+  body: none
+  auth: none
+}
+
+tests {
+  test("200 com campos em ordem e modelos que usam", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.situacao).to.be.oneOf(["RASCUNHO", "PUBLICADO"]);
+    expect(res.body.campos).to.be.an("array");
+    const ordens = res.body.campos.map(c => c.ordem);
+    expect(ordens).to.deep.equal([...ordens].sort((a, b) => a - b));
+    expect(res.body.modelosQueUsam).to.be.an("array");
+    expect(res.body.modelosQueUsamTruncado).to.be.a("boolean");
+  });
+}
+
+docs {
+  Usa o id salvo pela listagem `templates/01-listar-estruturais-rascunho`.
+}

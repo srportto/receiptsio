@@ -16,7 +16,7 @@ import java.util.stream.Collectors;
 
 /**
  * Agregado template variável: raiz das próprias associações (sem indexador), em ordem crescente. Só muda em
- * RASCUNHO. Nesta versão não há PATCH do template variável, só a substituição da lista (design D7).
+ * RASCUNHO: nome/descrição (PATCH, design D6) e a substituição da lista de campos.
  */
 public record TemplateVariavel(IdTemplate idTemplate, Nome nome, Descricao descricao, SituacaoTemplate situacao,
         long versaoControle, OffsetDateTime dataHoraCriacao, OffsetDateTime dataHoraAtualizacao,
@@ -35,6 +35,13 @@ public record TemplateVariavel(IdTemplate idTemplate, Nome nome, Descricao descr
         }
     }
 
+    /** Renomeia/redescreve em RASCUNHO (merge patch já validado); publicado recusa com 409. */
+    public TemplateVariavel alterar(AlteracaoTemplate alteracao, OffsetDateTime agora) {
+        exigirRascunho();
+        return new TemplateVariavel(idTemplate, alteracao.nome().aplicar(nome),
+                alteracao.descricao().aplicar(descricao), situacao, versaoControle, dataHoraCriacao, agora, campos);
+    }
+
     public SubstituicaoCampos<TemplateVariavel, AssociacaoVariavel> substituirCampos(
             List<AssociacaoVariavel> listaFinal, OffsetDateTime agora) {
         if (!situacao.editavel()) {
@@ -43,6 +50,12 @@ public record TemplateVariavel(IdTemplate idTemplate, Nome nome, Descricao descr
         var atualizado = new TemplateVariavel(idTemplate, nome, descricao, situacao, versaoControle,
                 dataHoraCriacao, agora, listaFinal);
         return new SubstituicaoCampos<>(atualizado, Diferenca.calcular(campos, listaFinal));
+    }
+
+    private void exigirRascunho() {
+        if (!situacao.editavel()) {
+            throw new TemplatePublicadoException(idTemplate.toString());
+        }
     }
 
     public Set<IdCampo> idsCampos() {

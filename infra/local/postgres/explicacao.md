@@ -36,8 +36,8 @@ O catálogo relacional é a **fonte da verdade** sobre a estrutura de cada compr
 flowchart LR
     ADM["Administração do catálogo<br/>(futura app Java)"] -->|"role catalogo_escrita<br/>INSERT/DELETE + UPDATE por coluna"| PG[("PostgreSQL 18<br/>schema catalogo")]
     PG -->|"role catalogo_leitura<br/>vw_modelo_completo"| CARGA["Carregador de cache"]
-    CARGA --> CACHE[("Cache<br/>modelo:{id}:{versao} (imutável)<br/>modelo:{id}:vigente (ponteiro)")]
-    EMI["Emissão de comprovante"] -->|"resolve versão ATIVO"| CACHE
+    CARGA --> CACHE[("Cache<br/>modelo:{id}:{versao} (imutável)")]
+    EMI["Emissão de comprovante"] -->|"informa (id_modelo, versao); confere ATIVO"| CACHE
     EMI -->|"grava documento com (id_modelo, versao)<br/>+ valores dos indexadores 1..5"| NOSQL[("NoSQL<br/>comprovantes")]
 ```
 
@@ -162,7 +162,7 @@ stateDiagram-v2
 | Situação do template em `RASCUNHO`/`PUBLICADO` | `CHECK`; a regra de edição fica na aplicação | v1.0.08 |
 | Leitura sem acesso às chaves de idempotência | `REVOKE ALL` | v1.0.08 |
 | Código ASCII ≤ 10; versão 1..999 | `CHECK` (regex e faixa) | v1.0.04 |
-| No máximo 1 versão ativa | índice único parcial `uk_modelo_ativo` | v1.0.04 |
+| Várias versões `ATIVO` por `id_modelo` (sem "versão vigente") | índice único parcial `uk_modelo_ativo` criado na v1.0.04 e **removido** na v1.0.09 | v1.0.04, v1.0.09 |
 | Transições, publicação com indexador 1, chave e templates imutáveis | triggers em `modelo` | v1.0.05 |
 | Template de modelo publicado imutável (inclui associações) | triggers em templates e associações | v1.0.05 |
 | `nome_campo`/`tipo_dado` congelados se o campo está em modelo publicado | trigger em `campo` | v1.0.05 |
@@ -201,7 +201,7 @@ Legenda: ✅ aderente · 🔁 diverge, com melhoria justificada · ➕ acréscim
 | datas | `timestamptz` + fuso do banco `America/Sao_Paulo` | ✅ |
 | `id template estrutural/variavel` **Numérico** | `uuid NOT NULL` FK | 🔁 o próprio documento define a PK do template como UUIDv7; a FK precisa do mesmo tipo |
 | "todo modelo = estrutural + variável" | FKs `NOT NULL` | ✅ |
-| — | `situacao`, `data_version` | ➕ versão vigente, imutabilidade e lock otimista |
+| — | `situacao`, `data_version` | ➕ situação (várias `ATIVO` por código), imutabilidade e lock otimista |
 
 ### 4.3 `campos` → `campo`
 
@@ -372,7 +372,7 @@ Tudo executado em 2026-11-22 contra `postgres18-receiptsio`, subido por `docker 
 |---|---|---|---|---|
 | Alterar composição de versão publicada | comprovantes ilegíveis; cache divergente | triggers + locks de linha | restaurar backup | 20+ cenários de imutabilidade; concorrência |
 | Publicar sem indexador 1 | comprovante sem chave de busca no NoSQL | trigger em `INSERT` e `UPDATE` | inativar e publicar nova versão | cenários de publicação |
-| Duas versões ativas | emissão ambígua | índice único parcial | — | cenários de situação |
+| Duas versões ativas | emissão ambígua (risco da regra antiga) | revisto pelo dono do produto: várias `ATIVO` são permitidas e quem emite informa `(id_modelo, versao)` (v1.0.09) | — | cenários "duas versões ativas" (sucesso) e "listar ativas" |
 | Excluir campo/template em uso | referências quebradas | FK `RESTRICT` + triggers | — | cenários de exclusão |
 | Aplicação esquece `data_hora_atualizacao` | auditoria imprecisa | contrato documentado | — | **teste de integração na futura aplicação** |
 | Deadlock publicar x editar | uma transação aborta (`40P01`) | PostgreSQL detecta | a aplicação repete | — |

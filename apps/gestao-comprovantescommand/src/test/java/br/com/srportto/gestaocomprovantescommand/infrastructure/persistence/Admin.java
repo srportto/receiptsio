@@ -39,6 +39,22 @@ public final class Admin {
         }
     }
 
+    /**
+     * Limpeza de teste de modelo PUBLICADO: os triggers de imutabilidade (que impedem DELETE de ATIVO e de template
+     * referenciado) só são desligados nesta conexão, com {@code session_replication_role = replica}, que o superusuário
+     * do contêiner de teste pode fixar. A conexão fecha no fim e a configuração some com ela; o resto da suíte não muda.
+     */
+    public static void apagarIgnorandoTriggers(String... sqls) {
+        try (var conexao = BancoDeTeste.conexaoAdmin(); var comando = conexao.createStatement()) {
+            comando.execute("SET session_replication_role = replica");
+            for (String sql : sqls) {
+                comando.execute(sql);
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("limpeza de teste falhou", e);
+        }
+    }
+
     public static int executar(String sql, Object... parametros) {
         try (var conexao = BancoDeTeste.conexaoAdmin(); var comando = conexao.prepareStatement(sql)) {
             for (int i = 0; i < parametros.length; i++) {

@@ -1,0 +1,25 @@
+meta {
+  name: Publicar de novo com a mesma Idempotency-Key - replay (200 igual)
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/modelos/COMPPIX/versoes/{{versaoClone}}/publicacao
+  body: none
+  auth: none
+}
+
+headers {
+  Idempotency-Key: publicar-comppix-{{sufixo}}
+  If-Match: {{etagCloneEditado}}
+}
+
+tests {
+  test("replay devolve a mesma resposta gravada, sem nova publicação", function () {
+    expect(res.status).to.equal(200);
+    expect(JSON.stringify(res.body)).to.equal(bru.getVar("corpoPublicacao"));
+    expect(res.headers["etag"]).to.equal(bru.getVar("etagPublicacao"));
+    expect(res.body.situacao).to.equal("ATIVO");
+  });
+}

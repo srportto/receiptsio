@@ -1,0 +1,34 @@
+meta {
+  name: Listar estruturais em rascunho
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/templates-estruturais?situacao=RASCUNHO
+  body: none
+  auth: none
+}
+
+params:query {
+  situacao: RASCUNHO
+}
+
+script:post-response {
+  bru.setVar("idTemplateEstrutural", res.body.items[0].idTemplate);
+}
+
+tests {
+  test("200 só com rascunhos, com quantidadeCampos", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.items).to.be.an("array").that.is.not.empty;
+    res.body.items.forEach(i => {
+      expect(i.situacao).to.equal("RASCUNHO");
+      expect(i.quantidadeCampos).to.be.a("number");
+    });
+  });
+}
+
+docs {
+  Salva o id do primeiro estrutural na variável `idTemplateEstrutural` para o detalhe.
+}

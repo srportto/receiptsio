@@ -102,7 +102,7 @@ class CamposEModelosJpaTest extends IntegracaoPersistencia {
     @Test
     @DisplayName("Criar modelo sem partes: RASCUNHO, templates nulos, versão de controle 0")
     void criarModeloSemPartes() {
-        Modelo criado = transacao.executar(() -> modelos.criar(novoModelo("IT6A")));
+        Modelo criado = transacao.executar(() -> modelos.criar(chave("IT6A", 1), novoModelo("IT6A")));
         assertEquals(SituacaoModelo.RASCUNHO, criado.situacao());
         assertNull(criado.idTemplateEstrutural());
         assertEquals(0, criado.versaoControle());
@@ -112,7 +112,7 @@ class CamposEModelosJpaTest extends IntegracaoPersistencia {
     @Test
     @DisplayName("Alterar modelo: versão sobe, atualização renovada e data_hora_criacao intocada no banco")
     void alterarNaoTocaCriacao() {
-        transacao.executar(() -> modelos.criar(novoModelo("IT6B")));
+        transacao.executar(() -> modelos.criar(chave("IT6B", 1), novoModelo("IT6B")));
         Object criacaoAntes = Admin.valor(
                 "SELECT data_hora_criacao FROM catalogo.modelo WHERE id_modelo = 'IT6B' AND versao = 1");
 
@@ -135,7 +135,7 @@ class CamposEModelosJpaTest extends IntegracaoPersistencia {
     @Test
     @DisplayName("Gravar a partir de versão desatualizada: 412")
     void alterarVersaoDesatualizada() {
-        Modelo criado = transacao.executar(() -> modelos.criar(novoModelo("IT6C")));
+        Modelo criado = transacao.executar(() -> modelos.criar(chave("IT6C", 1), novoModelo("IT6C")));
         var antigo = new Modelo(criado.chave(), new Descricao("x"), criado.situacao(), null, null,
                 criado.versaoControle() - 1, criado.dataHoraCriacao(), AGORA);
         assertThrows(VersaoDesatualizadaException.class, () -> transacao.executar(() -> modelos.alterar(antigo)));
@@ -146,6 +146,6 @@ class CamposEModelosJpaTest extends IntegracaoPersistencia {
     }
 
     private static NovoModelo novoModelo(String id) {
-        return new NovoModelo(chave(id, 1), new Descricao("Modelo de teste " + id), null, null);
+        return new NovoModelo(new IdModelo(id), new Descricao("Modelo de teste " + id), null, null);
     }
 }

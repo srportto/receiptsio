@@ -53,11 +53,13 @@ final class Cabecalhos {
         return (int) numero;
     }
 
-    /** Resposta de criação exatamente como gravada (o replay devolve os mesmos status, Location, ETag e corpo). */
+    /** Resposta de criação ou publicação exatamente como gravada (o replay devolve o mesmo status, Location, ETag e corpo). */
     static ResponseEntity<String> criacao(RespostaCriacao resposta) {
-        var construtor = ResponseEntity.status(resposta.status())
-                .header(HttpHeaders.LOCATION, resposta.location())
-                .contentType(MediaType.APPLICATION_JSON);
+        var construtor = ResponseEntity.status(resposta.status()).contentType(MediaType.APPLICATION_JSON);
+        // a publicação responde 200 sem Location: só criação (201) traz o header
+        if (resposta.location() != null) {
+            construtor.header(HttpHeaders.LOCATION, resposta.location());
+        }
         if (resposta.etag() != null) {
             construtor.header(HttpHeaders.ETAG, resposta.etag());
         }

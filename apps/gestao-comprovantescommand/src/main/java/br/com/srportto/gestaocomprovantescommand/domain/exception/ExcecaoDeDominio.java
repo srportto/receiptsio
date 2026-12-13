@@ -7,7 +7,7 @@ package br.com.srportto.gestaocomprovantescommand.domain.exception;
 public abstract sealed class ExcecaoDeDominio extends RuntimeException
         permits ValorInvalidoException, EntradaInvalidaException, RecursoNaoEncontradoException,
         ReferenciaInexistenteException, ChaveIdempotenciaReutilizadaException, VersaoDesatualizadaException,
-        ConflitoException {
+        PrecondicaoNaoAtendidaException, ConflitoException {
 
     protected ExcecaoDeDominio(String mensagem) {
         super(mensagem);

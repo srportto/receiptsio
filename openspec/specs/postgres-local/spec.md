@@ -40,7 +40,7 @@ O banco SHALL ter as extensões `pg_cron`, `pg_partman` e `vector` criadas, e `s
 - **THEN** as três extensões aparecem e as duas bibliotecas estão carregadas
 
 ### Requirement: Roles de privilégio mínimo
-O banco SHALL ter um role de leitura do catálogo (somente `SELECT` no schema do catálogo, incluindo views) e um role de escrita (`SELECT/INSERT/DELETE` e `UPDATE` coluna a coluna, sem DDL), ambos com `LOGIN` e senha definida na inicialização a partir das variáveis de ambiente do container, sem `psql -v` informado manualmente. O role de escrita MUST NOT ter `UPDATE` em `data_hora_criacao` de nenhuma tabela do catálogo. Enquanto não houver a feature de publicação, o role de escrita MUST NOT ter `UPDATE` na coluna `situacao` dos templates. O role de escrita SHALL ter acesso à tabela de chaves de idempotência; o role de leitura MUST NOT ter acesso a ela.
+O banco SHALL ter um role de leitura do catálogo (somente `SELECT` no schema do catálogo, incluindo views) e um role de escrita (`SELECT/INSERT/DELETE` e `UPDATE` coluna a coluna, sem DDL), ambos com `LOGIN` e senha definida na inicialização a partir das variáveis de ambiente do container, sem `psql -v` informado manualmente. O role de escrita MUST NOT ter `UPDATE` em `data_hora_criacao` de nenhuma tabela do catálogo. O role de escrita SHALL ter `UPDATE` na coluna `situacao` dos templates, usada pela publicação de modelo; a regra de que só a transição `RASCUNHO → PUBLICADO` é feita fica na aplicação de escrita. O role de escrita SHALL ter acesso à tabela de chaves de idempotência; o role de leitura MUST NOT ter acesso a ela.
 
 #### Scenario: Leitura tenta escrever
 - **WHEN** o role de leitura executa `INSERT` em `campo`
@@ -54,9 +54,9 @@ O banco SHALL ter um role de leitura do catálogo (somente `SELECT` no schema do
 - **WHEN** o role de escrita executa `UPDATE ... SET data_hora_criacao = now()` em qualquer tabela do catálogo
 - **THEN** o comando é rejeitado com `permission denied`
 
-#### Scenario: Escrita tenta publicar template
-- **WHEN** o role de escrita executa `UPDATE catalogo.template_estrutural SET situacao = 'PUBLICADO'`
-- **THEN** o comando é rejeitado com `permission denied`
+#### Scenario: Escrita marca template como publicado
+- **WHEN** o role de escrita executa `UPDATE catalogo.template_estrutural SET situacao = 'PUBLICADO'` num template em rascunho, numa transação revertida
+- **THEN** o comando é aceito
 
 #### Scenario: Leitura consulta a view de modelo completo
 - **WHEN** o role de leitura consulta `catalogo.vw_modelo_completo`
@@ -110,7 +110,7 @@ A inicialização SHALL carregar um seed que permite inspecionar o catálogo man
 
 #### Scenario: Conferir o seed
 - **WHEN** se consulta `catalogo.modelo` após a subida
-- **THEN** aparecem as seis versões com as situações acima e exatamente uma versão `ATIVO` por `id_modelo`
+- **THEN** aparecem as seis versões com as situações acima
 
 #### Scenario: Situação dos templates do seed
 - **WHEN** se consultam os templates após a subida

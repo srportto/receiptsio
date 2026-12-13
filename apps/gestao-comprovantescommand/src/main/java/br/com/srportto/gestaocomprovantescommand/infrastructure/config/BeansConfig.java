@@ -2,11 +2,14 @@ package br.com.srportto.gestaocomprovantescommand.infrastructure.config;
 
 import br.com.srportto.gestaocomprovantescommand.application.usecase.AlterarModeloService;
 import br.com.srportto.gestaocomprovantescommand.application.usecase.AlterarTemplateEstruturalService;
+import br.com.srportto.gestaocomprovantescommand.application.usecase.AlterarTemplateVariavelService;
 import br.com.srportto.gestaocomprovantescommand.application.usecase.ConsultarDisponibilidadeService;
 import br.com.srportto.gestaocomprovantescommand.application.usecase.ConsultarRecursoEditavelService;
+import br.com.srportto.gestaocomprovantescommand.application.usecase.ClonarModeloService;
 import br.com.srportto.gestaocomprovantescommand.application.usecase.CriarCampoService;
 import br.com.srportto.gestaocomprovantescommand.application.usecase.CriarModeloService;
 import br.com.srportto.gestaocomprovantescommand.application.usecase.CriarTemplateService;
+import br.com.srportto.gestaocomprovantescommand.application.usecase.PublicarModeloService;
 import br.com.srportto.gestaocomprovantescommand.application.usecase.SubstituirCamposTemplateEstruturalService;
 import br.com.srportto.gestaocomprovantescommand.application.usecase.SubstituirCamposTemplateVariavelService;
 import br.com.srportto.gestaocomprovantescommand.domain.model.campo.Campo;
@@ -15,8 +18,11 @@ import br.com.srportto.gestaocomprovantescommand.domain.model.template.TemplateE
 import br.com.srportto.gestaocomprovantescommand.domain.model.template.TemplateVariavel;
 import br.com.srportto.gestaocomprovantescommand.domain.port.in.AlterarModeloUseCase;
 import br.com.srportto.gestaocomprovantescommand.domain.port.in.AlterarTemplateEstruturalUseCase;
+import br.com.srportto.gestaocomprovantescommand.domain.port.in.AlterarTemplateVariavelUseCase;
 import br.com.srportto.gestaocomprovantescommand.domain.port.in.ConsultarDisponibilidadeUseCase;
+import br.com.srportto.gestaocomprovantescommand.domain.port.in.ClonarModeloUseCase;
 import br.com.srportto.gestaocomprovantescommand.domain.port.in.ConsultarRecursoEditavelUseCase;
+import br.com.srportto.gestaocomprovantescommand.domain.port.in.PublicarModeloUseCase;
 import br.com.srportto.gestaocomprovantescommand.domain.port.in.CriarCampoUseCase;
 import br.com.srportto.gestaocomprovantescommand.domain.port.in.CriarModeloUseCase;
 import br.com.srportto.gestaocomprovantescommand.domain.port.in.CriarTemplateUseCase;
@@ -69,6 +75,13 @@ public class BeansConfig {
     }
 
     @Bean
+    ClonarModeloUseCase clonarModeloUseCase(Transacao transacao, ChavesIdempotencia chaves, Modelos modelos,
+            TemplatesEstruturais estruturais, TemplatesVariaveis variaveis,
+            RepresentacaoCriacao<Modelo> representacao) {
+        return new ClonarModeloService(transacao, chaves, modelos, estruturais, variaveis, representacao);
+    }
+
+    @Bean
     AlterarModeloUseCase alterarModeloUseCase(Transacao transacao, Modelos modelos,
             TemplatesEstruturais estruturais, TemplatesVariaveis variaveis, Clock relogio) {
         return new AlterarModeloService(transacao, modelos, estruturais, variaveis, relogio);
@@ -88,10 +101,24 @@ public class BeansConfig {
                 variaveis::criar, representacao);
     }
 
+    /** Publicação usa a mesma representação de modelo que a criação; o caso de uso troca o status para 200. */
+    @Bean
+    PublicarModeloUseCase publicarModeloUseCase(Transacao transacao, ChavesIdempotencia chaves, Modelos modelos,
+            TemplatesEstruturais estruturais, TemplatesVariaveis variaveis, Clock relogio,
+            RepresentacaoCriacao<Modelo> representacao) {
+        return new PublicarModeloService(transacao, chaves, modelos, estruturais, variaveis, relogio, representacao);
+    }
+
     @Bean
     AlterarTemplateEstruturalUseCase alterarTemplateEstruturalUseCase(Transacao transacao,
             TemplatesEstruturais estruturais, Campos campos, Clock relogio) {
         return new AlterarTemplateEstruturalService(transacao, estruturais, campos, relogio);
+    }
+
+    @Bean
+    AlterarTemplateVariavelUseCase alterarTemplateVariavelUseCase(Transacao transacao,
+            TemplatesVariaveis variaveis, Campos campos, Clock relogio) {
+        return new AlterarTemplateVariavelService(transacao, variaveis, campos, relogio);
     }
 
     @Bean

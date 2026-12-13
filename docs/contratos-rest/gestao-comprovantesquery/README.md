@@ -10,9 +10,23 @@ API somente leitura do catálogo de modelos de comprovante, para a tela web de a
 |---|---|---|
 | Listar | `GET /modelos` | filtros opcionais `situacao`, `idModelo`, `versao`; paginação `page` (a partir de 1) e `size` (padrão 20, máx. 100) |
 | Detalhar | `GET /modelos/{idModelo}/versoes/{versao}` | modelo + templates estrutural e variável, cada um com `situacao` (`RASCUNHO`/`PUBLICADO`) e campos; o template é `null` em modelo `RASCUNHO` que ainda não o tem |
+| Listar campos | `GET /campos` | filtros opcionais `nome` (trecho, sem distinguir maiúsculas; vazio = 400) e `tipoDado`; `page` e `size` (padrão 20, máx. 100) |
+| Listar templates estruturais | `GET /templates-estruturais` | filtros opcionais `situacao` (`RASCUNHO`/`PUBLICADO`) e `nome`; itens com `quantidadeCampos`; inclui templates órfãos |
+| Listar templates variáveis | `GET /templates-variaveis` | mesmos filtros e regras de `GET /templates-estruturais` |
+| Detalhar template estrutural | `GET /templates-estruturais/{idTemplate}` | campos em `ordem`, `modelosQueUsam` (até 200, `modelosQueUsamTruncado`); 404 se não existir ou for de outro tipo; sem `ETag` |
+| Detalhar template variável | `GET /templates-variaveis/{idTemplate}` | mesmas regras do detalhe estrutural, sem `posicaoIndexador` nos campos |
 
 Resposta de listagem: `{ items: [...], pagination: { page, size, totalElements, totalPages } }`.
 Erros: `application/problem+json` (RFC 9457): 400, 404, 500, 503.
+
+Exemplos (com a aplicação de pé em `localhost:9080`):
+
+```bash
+curl -s "localhost:9080/campos?nome=pix"
+curl -s "localhost:9080/templates-estruturais?situacao=RASCUNHO"
+curl -s "localhost:9080/templates-estruturais/<idTemplate>"
+curl -s -w '\nHTTP %{http_code}\n' "localhost:9080/campos?tipoDado=MOEDA"    # 400
+```
 
 **Mudança incompatível (v1.0.08 / change `gestao-comprovantescommand`):** `templateEstrutural` e `templateVariavel`
 passaram a aceitar `null` e ganharam `situacao`. Consumidores devem tratar template ausente.

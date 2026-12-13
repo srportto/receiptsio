@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Leitura estrita do corpo JSON, com todos os erros de formato juntos (o binding direto do Jackson para no primeiro):
@@ -22,6 +23,8 @@ import tools.jackson.databind.JsonNode;
  * ausente e {@code Define(null)} para nulo (JSON Merge Patch).
  */
 final class CorpoJson {
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final JsonNode objeto;
     private final String prefixo;
@@ -49,6 +52,11 @@ final class CorpoJson {
                 erro(propriedade.getKey(), "propriedade desconhecida");
             }
         }
+    }
+
+    /** Corpo opcional: ausente equivale a {@code {}} (o clone herda a descrição da origem). Presente, vale como {@link #de}. */
+    static CorpoJson opcional(JsonNode corpo, Set<String> permitidas) {
+        return de(corpo == null ? JSON.createObjectNode() : corpo, permitidas);
     }
 
     boolean vazio() {

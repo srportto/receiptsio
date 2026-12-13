@@ -125,8 +125,8 @@ Todas as tabelas têm `data_hora_criacao` e `data_hora_atualizacao` (`timestampt
 `situacao` em `template_estrutural` e `template_variavel`: `RASCUNHO` (padrão, editável) ou `PUBLICADO` (compõe ou compôs versão publicada;
 não muda mais, crie outro template). A regra de edição fica **na aplicação** (sem trigger novo); os triggers da v1.0.05 continuam
 como rede de segurança. A v1.0.08 marcou `PUBLICADO` todo template referenciado por modelo `ATIVO`/`INATIVO` (backfill com
-`trg_template_*_imutavel` desabilitados e reabilitados na mesma transação). A role de escrita **não** tem `UPDATE (situacao)`:
-a feature de publicação concederá a coluna e deverá marcar os templates `PUBLICADO` antes de mudar o modelo para `ATIVO`.
+`trg_template_*_imutavel` desabilitados e reabilitados na mesma transação). Na v1.0.08 a role de escrita ainda não tinha
+`UPDATE (situacao)`; a v1.0.09 concedeu a coluna, e a publicação marca os templates `PUBLICADO` antes de mudar o modelo para `ATIVO`.
 
 ### `data_version` (lock otimista)
 
@@ -162,7 +162,8 @@ UPDATE catalogo.campo
 - Modelo = um template estrutural + um variável; `id_modelo` em `[A-Z0-9_]{1,10}`; `versao` 1–999. Desde a v1.0.08 as FKs são
   anuláveis: o **rascunho pode ser montado sem as partes**, e `ck_modelo_publicado_com_templates` exige os dois templates em
   `ATIVO`/`INATIVO`.
-- No máximo uma versão `ATIVO` por `id_modelo` (índice único parcial).
+- Várias versões `ATIVO` por `id_modelo` são permitidas (v1.0.09 removeu `uk_modelo_ativo`). Não há "versão vigente": quem emite
+  comprovante informa `(id_modelo, versao)`; para listar as ativas, consulte `situacao = 'ATIVO'` ordenado por `versao DESC`.
 
 **Triggers (somente de regra de negócio; "publicado" = `ATIVO` ou `INATIVO`)**
 1. **Transições de situação:** `RASCUNHO → ATIVO`, `ATIVO ↔ INATIVO`. Publicado não volta a `RASCUNHO`; `RASCUNHO → INATIVO` direto é rejeitado.
@@ -183,7 +184,7 @@ Carregado na primeira subida (`v1.0.07`). Cada modelo mostra uma regra:
 | Modelo | Versão | Situação | O que demonstra |
 |---|---|---|---|
 | `COMPPIX` | 1 | `INATIVO` | versão retirada continua imutável |
-| `COMPPIX` | 2 | `ATIVO` | versão vigente; `data_hora_transacao` está nos dois templates com descrições diferentes |
+| `COMPPIX` | 2 | `ATIVO` | versão ativa (pode coexistir com outra `ATIVO` do mesmo código); `data_hora_transacao` está nos dois templates com descrições diferentes |
 | `COMPPIX` | 3 | `RASCUNHO` | editável; tem indexador 1, então pode ser publicada |
 | `COMPTED` | 1 | `ATIVO` | estrutural com os 5 indexadores |
 | `COMPBOL` | 1 | `ATIVO` | mínimo publicável: só o indexador 1 |
@@ -205,8 +206,8 @@ SELECT id_modelo, versao, situacao FROM catalogo.modelo ORDER BY 1, 2;
 SELECT campos_estruturais, campos_variaveis FROM catalogo.vw_modelo_completo
  WHERE id_modelo = 'COMPPIX' AND versao = 2;
 
--- versão vigente
-SELECT versao FROM catalogo.modelo WHERE id_modelo = 'COMPPIX' AND situacao = 'ATIVO';
+-- versões ativas (pode haver mais de uma; quem emite informa (id_modelo, versao))
+SELECT versao FROM catalogo.modelo WHERE id_modelo = 'COMPPIX' AND situacao = 'ATIVO' ORDER BY versao DESC;
 
 -- a regra de publicação: deve falhar com "Publicação exige indexador na posição 1"
 UPDATE catalogo.modelo SET situacao = 'ATIVO' WHERE id_modelo = 'COMPBOL' AND versao = 2;
@@ -224,7 +225,7 @@ Mais exemplos (inclusive como publicar o `COMPBOL` v2) em `exemplos-queries.sql`
 O `UPDATE` da role de escrita é concedido tabela a tabela e **nunca inclui `data_hora_criacao`**; em `modelo` também não inclui
 `id_modelo` nem `versao`. **Tabela nova do schema precisa ganhar a sua lista de colunas em `v1.0.06`**, senão a escrita recebe
 `permission denied`. Exceção: `chave_idempotencia` (v1.0.08) recebe os grants na própria migration (`UPDATE` só em `status_http`,
-`location`, `corpo_resposta`; `REVOKE ALL` da leitura). A escrita não tem `UPDATE (situacao)` nos templates. Nenhuma das roles é dona dos objetos: migrations e DDL ficam com o superusuário.
+`location`, `corpo_resposta`; `REVOKE ALL` da leitura). Desde a v1.0.09 a escrita tem `UPDATE (situacao)` nos dois templates (única transição: `RASCUNHO -> PUBLICADO`, regra da aplicação). Nenhuma das roles é dona dos objetos: migrations e DDL ficam com o superusuário.
 
 ## Timezone
 
@@ -299,11 +300,15 @@ v1.0.05.-triggers-imutabilidade-e-publicacao.sql  triggers de regra de negócio
 v1.0.06.-roles-privilegio-minimo.sh               roles e privilégios por coluna
 v1.0.07.-seed-modelo-exemplo.sql                  seed de inspeção
 v1.0.08.-situacao-template-rascunho-sem-partes.sql situação do template, rascunho sem partes, unicidade deferida, view com LEFT JOIN, chave_idempotencia
+v1.0.09.-varias-versoes-ativas-e-publicacao.sql   remove uk_modelo_ativo (várias ATIVO por código); GRANT UPDATE (situacao) nos templates à escrita
 ```
 
 Como o init só roda com volume vazio, editar uma migration **ou receber uma nova (ex.: v1.0.08)** exige `down -v` + `up`: um volume
 antigo não executa a migration nova. A v1.0.08 roda depois do seed (ordem alfabética) e faz o backfill sobre ele. Rollback: `down -v`.
 Flyway/Liquibase ficam para quando existir uma aplicação (a partir daí, só migrations incrementais).
+
+Script de volta da v1.0.09 (não roda pelo entrypoint): `rollback/rollback-v1.0.09.sql` recria `uk_modelo_ativo` e revoga
+`UPDATE (situacao)` dos templates da escrita; aborta com a lista de `id_modelo` que têm mais de uma `ATIVO`, sem alterar nada.
 
 ## Volumes
 

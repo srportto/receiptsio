@@ -22,7 +22,7 @@ import org.springframework.transaction.TransactionTimedOutException;
 class ClassificacaoFalhaBancoTest {
 
     private static void falhaCom(RuntimeException erro) {
-        CatalogoModelosJdbc.executar(() -> {
+        LeituraCatalogo.executar(() -> {
             throw erro;
         });
     }

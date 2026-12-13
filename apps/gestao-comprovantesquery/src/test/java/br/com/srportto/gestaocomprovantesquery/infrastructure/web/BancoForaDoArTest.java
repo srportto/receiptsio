@@ -9,6 +9,8 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 
@@ -28,6 +30,9 @@ class BancoForaDoArTest {
     private static final List<String> PROIBIDOS = List.of("jdbc", "postgresql", "localhost", "Connection", "catalogo",
             "SELECT", "Exception", "at br.com", "qualquer");
 
+    /** Id de template bem formado: passa pela validação e cai no banco (que está fora do ar). */
+    private static final String ID_TEMPLATE = "0190a1b2-0000-7000-8000-000000000011";
+
     @LocalServerPort
     int porta;
 
@@ -44,11 +49,12 @@ class BancoForaDoArTest {
         }
     }
 
-    @Test
-    @DisplayName("Listagem com banco fora do ar: 503, Retry-After e Problem Details sem detalhe interno")
-    void listagemIndisponivel() {
+    @ParameterizedTest
+    @ValueSource(strings = {"/modelos", "/campos", "/templates-estruturais", "/templates-variaveis"})
+    @DisplayName("Listagens com banco fora do ar: 503, Retry-After e Problem Details sem detalhe interno")
+    void listagemIndisponivel(String caminho) {
         long inicio = System.nanoTime();
-        var resposta = api.get("/modelos").status(503).cumpreContrato("ProblemDetails");
+        var resposta = api.get(caminho).status(503).cumpreContrato("ProblemDetails");
         long ms = (System.nanoTime() - inicio) / 1_000_000;
 
         assertTrue(resposta.cabecalho("Content-Type").startsWith("application/problem+json"));
@@ -58,20 +64,22 @@ class BancoForaDoArTest {
         assertTrue(ms < 5_000, "deveria falhar em até connection-timeout + folga, levou " + ms + " ms");
     }
 
-    @Test
-    @DisplayName("Detalhe com banco fora do ar: também 503")
-    void detalheIndisponivel() {
-        var resposta = api.get("/modelos/COMPPIX/versoes/2").status(503).cumpreContrato("ProblemDetails");
+    @ParameterizedTest
+    @ValueSource(strings = {"/modelos/COMPPIX/versoes/2", "/templates-estruturais/" + ID_TEMPLATE,
+            "/templates-variaveis/" + ID_TEMPLATE})
+    @DisplayName("Detalhes com banco fora do ar: também 503, com Retry-After e sem vazamento")
+    void detalheIndisponivel(String caminho) {
+        var resposta = api.get(caminho).status(503).cumpreContrato("ProblemDetails");
         assertEquals("5", resposta.cabecalho("Retry-After"));
         semVazamento(resposta.corpo());
     }
 
-    @Test
+    @ParameterizedTest
+    @ValueSource(strings = {"/modelos?situacao=XYZ", "/modelos?size=500", "/modelos/comppix/versoes/0",
+            "/campos?tipoDado=MOEDA", "/templates-estruturais/abc"})
     @DisplayName("Parâmetros inválidos dão 400 mesmo sem banco: a validação vem antes de qualquer consulta")
-    void validacaoAntesDoBanco() {
-        api.get("/modelos?situacao=XYZ").status(400).cumpreContrato("ProblemDetails");
-        api.get("/modelos?size=500").status(400).cumpreContrato("ProblemDetails");
-        api.get("/modelos/comppix/versoes/0").status(400).cumpreContrato("ProblemDetails");
+    void validacaoAntesDoBanco(String caminho) {
+        api.get(caminho).status(400).cumpreContrato("ProblemDetails");
     }
 
     @Test

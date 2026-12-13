@@ -1,0 +1,22 @@
+meta {
+  name: Detalhar estrutural inexistente (404)
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/templates-estruturais/0190a1b2-0000-7000-8000-000000000099
+  body: none
+  auth: none
+}
+
+tests {
+  test("404 Problem Details", function () {
+    expect(res.status).to.equal(404);
+    expect(res.headers["content-type"]).to.contain("application/problem+json");
+  });
+}
+
+docs {
+  UUID que não existe no seed. Sem ETag na consulta.
+}

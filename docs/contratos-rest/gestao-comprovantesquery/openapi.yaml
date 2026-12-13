@@ -1,10 +1,13 @@
 openapi: 3.1.0
 info:
   title: gestao-comprovantesquery
-  version: 1.0.0
+  version: 1.1.0
   description: |
     API REST **somente leitura** do catálogo de modelos de comprovante (schema `catalogo` do PostgreSQL).
-    Atende a tela web de administração: listar, filtrar e detalhar modelos com seus campos.
+    Atende o portal web de gestão do catálogo: listar, filtrar e detalhar modelos com seus campos, buscar
+    campos e listar e detalhar templates (com os modelos que os usam).
+
+    A query não expõe `ETag`: para editar, o cliente abre a visão editável na `gestao-comprovantescommand`.
 
     Este arquivo é a **fonte da verdade do contrato**. A aplicação não carrega anotações OpenAPI:
     ela implementa este contrato, e os testes de contrato o validam.
@@ -19,6 +22,10 @@ servers:
 tags:
   - name: Modelos
     description: Consulta de modelos de comprovante
+  - name: Campos
+    description: Consulta do catálogo global de campos
+  - name: Templates
+    description: Consulta de templates estruturais e variáveis
 
 paths:
   /modelos:
@@ -133,7 +140,207 @@ paths:
         '500': { $ref: '#/components/responses/ErroInterno' }
         '503': { $ref: '#/components/responses/Indisponivel' }
 
+  /campos:
+    get:
+      tags: [Campos]
+      operationId: listarCampos
+      summary: Lista os campos do catálogo (paginada)
+      description: |
+        Filtros opcionais e combináveis (E lógico). Ordenação fixa: `nomeCampo` em minúsculas, por ordem de bytes
+        UTF-8 (`COLLATE "C"`): determinística, mas letras acentuadas vêm depois de `z`. Depois `tipoDado` e `idCampo`.
+      parameters:
+        - $ref: '#/components/parameters/NomeFiltro'
+        - name: tipoDado
+          in: query
+          required: false
+          description: Filtra pelo tipo de dado (igualdade). Ausente = todos.
+          schema: { $ref: '#/components/schemas/TipoDado' }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de campos (pode ser vazia).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaCampos' }
+              examples:
+                pix:
+                  summary: ?nome=pix
+                  value:
+                    items:
+                      - { idCampo: 13, nomeCampo: chave_pix_recebedor, tipoDado: TEXTO, descricaoBase: Chave PIX do recebedor, dataHoraAtualizacao: '2026-11-22T15:00:00-03:00' }
+                    pagination: { page: 1, size: 20, totalElements: 1, totalPages: 1 }
+        '400': { $ref: '#/components/responses/RequisicaoInvalida' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+        '503': { $ref: '#/components/responses/Indisponivel' }
+
+  /templates-estruturais:
+    get:
+      tags: [Templates]
+      operationId: listarTemplatesEstruturais
+      summary: Lista os templates estruturais (paginada)
+      description: |
+        Inclui templates sem modelo (órfãos). Filtros opcionais e combináveis (E lógico). Ordenação fixa:
+        `nome` em minúsculas, por ordem de bytes UTF-8 (`COLLATE "C"`): determinística, mas letras acentuadas vêm
+        depois de `z`. Depois `idTemplate`.
+      parameters:
+        - $ref: '#/components/parameters/SituacaoTemplateFiltro'
+        - $ref: '#/components/parameters/NomeFiltro'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de templates estruturais (pode ser vazia).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaTemplates' }
+              examples:
+                rascunhos:
+                  summary: ?situacao=RASCUNHO
+                  value:
+                    items:
+                      - { idTemplate: 0190a1b2-0000-7000-8000-000000000011, nome: Estrutura Boleto v2 (rascunho), descricao: 'Rascunho sem indexador 1: ainda não pode ser publicado', situacao: RASCUNHO, quantidadeCampos: 4, dataHoraAtualizacao: '2026-11-22T15:00:00-03:00' }
+                      - { idTemplate: 0190a1b2-0000-7000-8000-000000000012, nome: Estrutura PIX v3 (rascunho), descricao: Rascunho da próxima versão do PIX, situacao: RASCUNHO, quantidadeCampos: 4, dataHoraAtualizacao: '2026-11-22T15:00:00-03:00' }
+                    pagination: { page: 1, size: 20, totalElements: 2, totalPages: 1 }
+        '400': { $ref: '#/components/responses/RequisicaoInvalida' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+        '503': { $ref: '#/components/responses/Indisponivel' }
+
+  /templates-variaveis:
+    get:
+      tags: [Templates]
+      operationId: listarTemplatesVariaveis
+      summary: Lista os templates variáveis (paginada)
+      description: Mesmas regras de `GET /templates-estruturais`.
+      parameters:
+        - $ref: '#/components/parameters/SituacaoTemplateFiltro'
+        - $ref: '#/components/parameters/NomeFiltro'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de templates variáveis (pode ser vazia).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaTemplates' }
+              examples:
+                pix:
+                  summary: ?nome=pix&size=2
+                  value:
+                    items:
+                      - { idTemplate: 0190a1b2-0000-7000-8000-000000000021, nome: Variáveis PIX v1, descricao: Campos opcionais do comprovante PIX (primeira versão), situacao: PUBLICADO, quantidadeCampos: 3, dataHoraAtualizacao: '2026-11-22T15:00:00-03:00' }
+                      - { idTemplate: 0190a1b2-0000-7000-8000-000000000022, nome: Variáveis PIX v2, descricao: Campos opcionais do comprovante PIX (versão vigente), situacao: PUBLICADO, quantidadeCampos: 5, dataHoraAtualizacao: '2026-11-22T15:00:00-03:00' }
+                    pagination: { page: 1, size: 2, totalElements: 3, totalPages: 2 }
+        '400': { $ref: '#/components/responses/RequisicaoInvalida' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+        '503': { $ref: '#/components/responses/Indisponivel' }
+
+  /templates-estruturais/{idTemplate}:
+    get:
+      tags: [Templates]
+      operationId: detalharTemplateEstrutural
+      summary: Detalha um template estrutural com os campos e os modelos que o usam
+      description: |
+        Campos em `ordem` crescente. `modelosQueUsam` em `idModelo` crescente e `versao` decrescente, limitado a
+        200 itens (`modelosQueUsamTruncado = true` quando há mais). Sem `ETag`: para editar, use a
+        `gestao-comprovantescommand`.
+      parameters:
+        - $ref: '#/components/parameters/IdTemplatePath'
+      responses:
+        '200':
+          description: Template encontrado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TemplateEstruturalDetalhe' }
+              examples:
+                comppix-v2:
+                  summary: Estrutural publicado do COMPPIX v2 (campos resumidos)
+                  value:
+                    idTemplate: 0190a1b2-0000-7000-8000-000000000031
+                    nome: Estrutura PIX v2
+                    descricao: Campos obrigatórios do comprovante PIX (versão vigente)
+                    situacao: PUBLICADO
+                    dataHoraCriacao: '2026-11-22T15:00:00-03:00'
+                    dataHoraAtualizacao: '2026-11-22T15:00:00-03:00'
+                    campos:
+                      - { idCampo: 1, nomeCampo: id_transacao, tipoDado: UUID, ordem: 1, aceitaNuloVazio: false, posicaoIndexador: 1, descricaoCampoTemplate: null, descricaoBase: Identificador único da transação, descricaoEfetiva: Identificador único da transação }
+                      - { idCampo: 13, nomeCampo: chave_pix_recebedor, tipoDado: TEXTO, ordem: 2, aceitaNuloVazio: false, posicaoIndexador: 2, descricaoCampoTemplate: null, descricaoBase: Chave PIX do recebedor, descricaoEfetiva: Chave PIX do recebedor }
+                    modelosQueUsam:
+                      - { idModelo: COMPPIX, versao: 2, situacao: ATIVO }
+                    modelosQueUsamTruncado: false
+        '400': { $ref: '#/components/responses/RequisicaoInvalida' }
+        '404': { $ref: '#/components/responses/TemplateNaoEncontrado' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+        '503': { $ref: '#/components/responses/Indisponivel' }
+
+  /templates-variaveis/{idTemplate}:
+    get:
+      tags: [Templates]
+      operationId: detalharTemplateVariavel
+      summary: Detalha um template variável com os campos e os modelos que o usam
+      description: Mesmas regras de `GET /templates-estruturais/{idTemplate}`, sem `posicaoIndexador` nos campos.
+      parameters:
+        - $ref: '#/components/parameters/IdTemplatePath'
+      responses:
+        '200':
+          description: Template encontrado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TemplateVariavelDetalhe' }
+              examples:
+                orfao:
+                  summary: Rascunho que nenhum modelo usa
+                  value:
+                    idTemplate: 0190a1b2-0000-7000-8000-000000000041
+                    nome: Variáveis DOC v1
+                    descricao: null
+                    situacao: RASCUNHO
+                    dataHoraCriacao: '2026-11-28T10:00:00-03:00'
+                    dataHoraAtualizacao: '2026-11-28T10:00:00-03:00'
+                    campos:
+                      - { idCampo: 8, nomeCampo: motivo_pagamento, tipoDado: TEXTO, ordem: 1, aceitaNuloVazio: true, descricaoCampoTemplate: null, descricaoBase: Motivo ou descrição do pagamento, descricaoEfetiva: Motivo ou descrição do pagamento }
+                    modelosQueUsam: []
+                    modelosQueUsamTruncado: false
+        '400': { $ref: '#/components/responses/RequisicaoInvalida' }
+        '404': { $ref: '#/components/responses/TemplateNaoEncontrado' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+        '503': { $ref: '#/components/responses/Indisponivel' }
+
 components:
+  parameters:
+    NomeFiltro:
+      name: nome
+      in: query
+      required: false
+      description: |
+        Parte do nome, sem distinguir maiúsculas. `%` e `_` são caracteres literais, não curingas.
+        Ausente = não filtra. Presente e vazio (ou só espaços) responde 400, diferente de `situacao` e
+        `tipoDado`, em que vazio vale ausente. Caractere de controle (ex.: `%00`) também responde 400.
+      schema: { type: string, minLength: 1, maxLength: 100 }
+    SituacaoTemplateFiltro:
+      name: situacao
+      in: query
+      required: false
+      description: Filtra pela situação do template. Ausente = todas.
+      schema: { $ref: '#/components/schemas/SituacaoTemplate' }
+    Page:
+      name: page
+      in: query
+      required: false
+      description: Número da página, a partir de 1.
+      schema: { type: integer, minimum: 1, default: 1 }
+    Size:
+      name: size
+      in: query
+      required: false
+      description: Itens por página.
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    IdTemplatePath:
+      name: idTemplate
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+
   schemas:
     Situacao:
       type: string
@@ -251,6 +458,100 @@ components:
         templateEstrutural: { $ref: '#/components/schemas/TemplateEstrutural' }
         templateVariavel: { $ref: '#/components/schemas/TemplateVariavel' }
 
+    CampoResumo:
+      type: object
+      required: [idCampo, nomeCampo, tipoDado, descricaoBase, dataHoraAtualizacao]
+      properties:
+        idCampo: { type: integer, format: int64 }
+        nomeCampo: { type: string }
+        tipoDado: { $ref: '#/components/schemas/TipoDado' }
+        descricaoBase: { type: [string, 'null'], description: Descrição padrão do campo. }
+        dataHoraAtualizacao: { type: string, format: date-time }
+
+    PaginaCampos:
+      type: object
+      required: [items, pagination]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/CampoResumo' }
+        pagination: { $ref: '#/components/schemas/Pagination' }
+
+    TemplateResumo:
+      type: object
+      required: [idTemplate, nome, descricao, situacao, quantidadeCampos, dataHoraAtualizacao]
+      properties:
+        idTemplate: { type: string, format: uuid }
+        nome: { type: string }
+        descricao: { type: [string, 'null'] }
+        situacao: { $ref: '#/components/schemas/SituacaoTemplate' }
+        quantidadeCampos: { type: integer, minimum: 0, description: Quantidade de campos associados ao template. }
+        dataHoraAtualizacao: { type: string, format: date-time }
+
+    PaginaTemplates:
+      type: object
+      required: [items, pagination]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/TemplateResumo' }
+        pagination: { $ref: '#/components/schemas/Pagination' }
+
+    ModeloReferencia:
+      type: object
+      description: Modelo que referencia o template.
+      required: [idModelo, versao, situacao]
+      properties:
+        idModelo: { $ref: '#/components/schemas/IdModelo' }
+        versao: { $ref: '#/components/schemas/Versao' }
+        situacao: { $ref: '#/components/schemas/Situacao' }
+
+    TemplateEstruturalDetalhe:
+      type: object
+      required: [idTemplate, nome, descricao, situacao, dataHoraCriacao, dataHoraAtualizacao, campos, modelosQueUsam, modelosQueUsamTruncado]
+      properties:
+        idTemplate: { type: string, format: uuid }
+        nome: { type: string }
+        descricao: { type: [string, 'null'] }
+        situacao: { $ref: '#/components/schemas/SituacaoTemplate' }
+        dataHoraCriacao: { type: string, format: date-time }
+        dataHoraAtualizacao: { type: string, format: date-time }
+        campos:
+          type: array
+          description: Campos em `ordem` crescente.
+          items: { $ref: '#/components/schemas/CampoEstrutural' }
+        modelosQueUsam:
+          type: array
+          maxItems: 200
+          description: Modelos que referenciam o template, em `idModelo` crescente e `versao` decrescente.
+          items: { $ref: '#/components/schemas/ModeloReferencia' }
+        modelosQueUsamTruncado:
+          type: boolean
+          description: Verdadeiro quando há mais de 200 modelos e a lista foi cortada.
+
+    TemplateVariavelDetalhe:
+      type: object
+      required: [idTemplate, nome, descricao, situacao, dataHoraCriacao, dataHoraAtualizacao, campos, modelosQueUsam, modelosQueUsamTruncado]
+      properties:
+        idTemplate: { type: string, format: uuid }
+        nome: { type: string }
+        descricao: { type: [string, 'null'] }
+        situacao: { $ref: '#/components/schemas/SituacaoTemplate' }
+        dataHoraCriacao: { type: string, format: date-time }
+        dataHoraAtualizacao: { type: string, format: date-time }
+        campos:
+          type: array
+          description: Campos em `ordem` crescente.
+          items: { $ref: '#/components/schemas/CampoVariavel' }
+        modelosQueUsam:
+          type: array
+          maxItems: 200
+          description: Modelos que referenciam o template, em `idModelo` crescente e `versao` decrescente.
+          items: { $ref: '#/components/schemas/ModeloReferencia' }
+        modelosQueUsamTruncado:
+          type: boolean
+          description: Verdadeiro quando há mais de 200 modelos e a lista foi cortada.
+
     ProblemDetails:
       type: object
       description: Problem Details (RFC 9457).
@@ -298,6 +599,16 @@ components:
             title: Modelo não encontrado
             status: 404
             detail: Não existe o modelo COMPPIX versão 99.
+    TemplateNaoEncontrado:
+      description: Não existe template deste tipo com o idTemplate informado.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+          example:
+            type: about:blank
+            title: Template não encontrado
+            status: 404
+            detail: Não existe o template estrutural 0190a1b2-0000-7000-8000-000000000099.
     ErroInterno:
       description: Falha inesperada. O detalhe interno não é exposto.
       content:

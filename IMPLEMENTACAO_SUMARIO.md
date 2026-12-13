@@ -133,6 +133,27 @@ Java 25 + Spring Boot 4, hexagonal, `JdbcClient` com SQL explícito. Detalhes e 
   partes) e trazem `situacao`. `mvn clean verify`: 137 testes verdes.
 - **Não incluído:** pipeline da aplicação.
 
+### 6.1 Listagens de campos e templates (change `gestao-comprovantesquery-listagens`, 2026-12-13)
+
+Cinco rotas GET somadas à query, para a tela de administração listar e detalhar campos e templates. Contrato em
+`docs/contratos-rest/gestao-comprovantesquery/openapi.yaml`; coleção Bruno com as pastas `campos/` e `templates/`.
+
+- **Rotas:** `GET /campos` (filtros `nome` e `tipoDado`, paginação); `GET /templates-estruturais` e `GET /templates-variaveis`
+  (filtros `situacao` RASCUNHO|PUBLICADO e `nome`, paginação, item com `quantidadeCampos`); `GET /templates-estruturais/{idTemplate}`
+  e `GET /templates-variaveis/{idTemplate}` (campos em `ordem`, `modelosQueUsam`). 404 se o id não existir ou for de outro tipo.
+- **Decisões:**
+  - ordem fixa `lower(nome) COLLATE "C"` com desempate pelo id, para o resultado não depender do locale do banco;
+  - filtro `nome` com `%` e `_` tratados como literais (escapados), e `nome` vazio é 400 (não é "sem filtro");
+  - `quantidadeCampos` por subconsulta correlacionada, para o template sem campos sair com 0;
+  - `modelosQueUsam` com teto de 200 itens e `modelosQueUsamTruncado` indicando o corte;
+  - sem `ETag` nas rotas de consulta: a edição com `If-Match` é da `gestao-comprovantescommand`;
+  - `LeituraCatalogo` compartilhado entre as rotas novas e as de `modelos`, com a mesma role `catalogo_leitura` e as mesmas
+    proteções (pool, `query-timeout`, 503 com `Retry-After`).
+- **Provas:** suíte da aplicação com 222 testes verdes (222/222), incluindo a validação de cada resposta contra o `openapi.yaml`.
+- **Ponta a ponta (2026-12-13):** `curl` contra a aplicação de pé (porta 9080) e o banco do compose, com os status conferidos
+  (saída em `C:\Users\Caiqu\AppData\Local\Temp\claude\acd3dba5fc84f60d\8d1b7c7c-a873-4bab-b06a-6b08b89112b4\scratchpad\e2e-query-listagens.txt`).
+  O CLI do Bruno não foi executado (o `npx` é bloqueado no ambiente).
+
 ## 7. Aplicação de escrita: `gestao-comprovantescommand` e migration `v1.0.08` (change `gestao-comprovantescommand`)
 
 API REST de **escrita** do catálogo para montar modelos em rascunho (`apps/gestao-comprovantescommand`, porta 9081). Java 25 + Spring
@@ -176,4 +197,5 @@ contrato em `docs/contratos-rest/gestao-comprovantescommand/` (`openapi.yaml` + 
 2. Carregador de cache (Redis/Valkey) com a role `catalogo_leitura`, lendo `vw_modelo_completo` só de versões publicadas.
 3. Emissão de comprovante (NoSQL) referenciando `(id_modelo, versao)`.
 4. CI com os dois verificadores de banco e o `mvn verify` da query e da command (exige a imagem do banco construída).
-5. Pipeline das duas aplicações; listagem de campos e templates para a tela (query).
+5. Pipeline das duas aplicações. (A listagem de campos e templates da query foi entregue na change
+   `gestao-comprovantesquery-listagens`.)

@@ -75,7 +75,7 @@ O contrato da API SHALL estar em `docs/contratos-rest/gestao-comprovantesquery/o
 - **THEN** recebe 404
 
 ### Requirement: Validação dos parâmetros das listagens de campos e templates
-As rotas de campos e templates SHALL rejeitar com 400 `application/problem+json`, listando cada parâmetro inválido em `errors` e sem consultar o banco: `tipoDado` fora do domínio (`TEXTO`, `INTEIRO`, `DECIMAL`, `DATA`, `DATA_HORA`, `BOOLEANO`, `UUID`), `situacao` de template fora de `RASCUNHO`/`PUBLICADO`, `nome` vazio ou com mais de 100 caracteres, `page` menor que 1, `size` fora de 1 a 100 e `idTemplate` no path que não seja UUID.
+As rotas de campos e templates SHALL rejeitar com 400 `application/problem+json`, listando cada parâmetro inválido em `errors` e sem consultar o banco: `tipoDado` fora do domínio (`TEXTO`, `INTEIRO`, `DECIMAL`, `DATA`, `DATA_HORA`, `BOOLEANO`, `UUID`), `situacao` de template fora de `RASCUNHO`/`PUBLICADO`, `nome` vazio, com mais de 100 caracteres ou com caractere de controle, `page` menor que 1, `size` fora de 1 a 100 e `idTemplate` no path que não seja UUID.
 
 #### Scenario: Tipo de dado desconhecido
 - **WHEN** o cliente chama `GET /campos?tipoDado=MOEDA`
@@ -92,3 +92,7 @@ As rotas de campos e templates SHALL rejeitar com 400 `application/problem+json`
 #### Scenario: Id de template inválido
 - **WHEN** o cliente chama `GET /templates-estruturais/abc`
 - **THEN** recebe 400 com `errors` contendo `idTemplate`
+
+#### Scenario: Nome com caractere de controle
+- **WHEN** o cliente chama `GET /campos?nome=%00`
+- **THEN** recebe 400 com `errors` contendo `nome`

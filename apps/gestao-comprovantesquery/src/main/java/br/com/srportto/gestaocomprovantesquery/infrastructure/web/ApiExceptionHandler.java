@@ -3,6 +3,7 @@ package br.com.srportto.gestaocomprovantesquery.infrastructure.web;
 import br.com.srportto.gestaocomprovantesquery.domain.exception.CatalogoIndisponivelException;
 import br.com.srportto.gestaocomprovantesquery.domain.exception.ModeloNaoEncontradoException;
 import br.com.srportto.gestaocomprovantesquery.domain.exception.ParametrosInvalidosException;
+import br.com.srportto.gestaocomprovantesquery.domain.exception.TemplateNaoEncontradoException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.NestedExceptionUtils;
@@ -41,6 +42,13 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     public ProblemDetail naoEncontrado(ModeloNaoEncontradoException erro) {
         var problema = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, erro.getMessage());
         problema.setTitle("Modelo não encontrado");
+        return problema;
+    }
+
+    @ExceptionHandler(TemplateNaoEncontradoException.class)
+    public ProblemDetail templateNaoEncontrado(TemplateNaoEncontradoException erro) {
+        var problema = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, erro.getMessage());
+        problema.setTitle("Template não encontrado");
         return problema;
     }
 

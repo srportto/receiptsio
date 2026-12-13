@@ -18,6 +18,9 @@ contra os schemas do `openapi.yaml`.
 |---|---|---|
 | Listar | `GET /modelos` | filtros opcionais `situacao` (`RASCUNHO`/`ATIVO`/`INATIVO`), `idModelo`, `versao`; `page` (a partir de 1) e `size` (padrão 20, máx. 100). Sem filtro, lista tudo |
 | Detalhar | `GET /modelos/{idModelo}/versoes/{versao}` | modelo + campos estruturais (com indexadores) e variáveis |
+| Listar campos | `GET /campos` | filtros `nome` (trecho; vazio = 400; `%` e `_` são literais) e `tipoDado`; ordem por nome sem distinguir maiúsculas |
+| Listar templates | `GET /templates-estruturais`, `GET /templates-variaveis` | filtros `situacao` (`RASCUNHO`/`PUBLICADO`) e `nome`; itens com `quantidadeCampos` |
+| Detalhar template | `GET /templates-estruturais/{idTemplate}`, `GET /templates-variaveis/{idTemplate}` | campos em ordem e `modelosQueUsam` (até 200, `modelosQueUsamTruncado`); 404 se não existir ou for de outro tipo; sem `ETag` |
 | Smoke | `GET /disponibilidade` | `{"aplicacao":"gestao-comprovantesquery","status":"DISPONIVEL"}` |
 | Probes | `GET /actuator/health/liveness` e `/readiness` | o banco fica **fora** da readiness; `/actuator/health/dependencias` mostra o estado do banco |
 
@@ -37,6 +40,9 @@ set -a; . ../../.env; set +a          # carrega DB_NAME, DB_PORT e DB_CATALOGO_L
 mvn spring-boot:run                    # ou: mvn clean package && java -jar target/gestao-comprovantesquery-0.0.1-SNAPSHOT.jar
 curl http://localhost:9080/disponibilidade
 curl "http://localhost:9080/modelos?situacao=ATIVO"
+curl "http://localhost:9080/campos?nome=pix"
+curl "http://localhost:9080/templates-estruturais?situacao=RASCUNHO"
+curl -w '\nHTTP %{http_code}\n' "http://localhost:9080/campos?tipoDado=MOEDA"    # 400
 ```
 
 Se o `.env` tiver fim de linha do Windows (CRLF), use `. <(tr -d '\r' < ../../.env)` no lugar do `. ../../.env`.

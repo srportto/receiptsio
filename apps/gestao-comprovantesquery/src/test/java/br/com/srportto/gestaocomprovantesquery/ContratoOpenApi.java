@@ -29,17 +29,22 @@ public final class ContratoOpenApi {
     private static final SchemaRegistry REGISTRO = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12,
             registro -> registro.schemaRegistryConfig(
                     SchemaRegistryConfig.builder().formatAssertionsEnabled(true).build()));
-    private static final String COMPONENTES = carregarComponentes();
+    private static final JsonNode DOCUMENTO = carregarDocumento();
+    private static final String COMPONENTES = JSON.writeValueAsString(DOCUMENTO.get("components"));
 
     private ContratoOpenApi() {
     }
 
-    private static String carregarComponentes() {
+    private static JsonNode carregarDocumento() {
         if (!Files.isRegularFile(ARQUIVO)) {
             throw new IllegalStateException("Contrato não encontrado: " + ARQUIVO);
         }
-        JsonNode documento = YAMLMapper.builder().build().readTree(ARQUIVO.toFile());
-        return JSON.writeValueAsString(documento.get("components"));
+        return YAMLMapper.builder().build().readTree(ARQUIVO.toFile());
+    }
+
+    /** O openapi.yaml inteiro, para testes que percorrem paths e exemplos. */
+    public static JsonNode documento() {
+        return DOCUMENTO;
     }
 
     /** Erros de validação do corpo contra o schema nomeado; lista vazia significa que o corpo cumpre o contrato. */

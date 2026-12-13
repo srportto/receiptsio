@@ -1,6 +1,5 @@
 package br.com.srportto.gestaocomprovantesquery.infrastructure.persistence;
 
-import br.com.srportto.gestaocomprovantesquery.domain.exception.CatalogoIndisponivelException;
 import br.com.srportto.gestaocomprovantesquery.domain.model.CampoEstrutural;
 import br.com.srportto.gestaocomprovantesquery.domain.model.CampoVariavel;
 import br.com.srportto.gestaocomprovantesquery.domain.model.ChaveModelo;
@@ -15,21 +14,12 @@ import br.com.srportto.gestaocomprovantesquery.domain.model.TemplateVariavel;
 import br.com.srportto.gestaocomprovantesquery.domain.port.out.CatalogoModelos;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Supplier;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.dao.DataAccessResourceFailureException;
-import org.springframework.dao.TransientDataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.CannotCreateTransactionException;
-import org.springframework.transaction.TransactionTimedOutException;
-import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.json.JsonMapper;
@@ -43,8 +33,7 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>Detalhe: {@code catalogo.vw_modelo_completo}, que já entrega os campos ordenados e sem duplicação.</li>
  * </ul>
  *
- * <p>Banco fora do ar, pool esgotado e consulta ou leitura acima do prazo viram {@link CatalogoIndisponivelException};
- * credencial recusada vira {@link CredencialBancoRecusadaException} (erro de configuração).
+ * <p>As falhas de banco são traduzidas por {@link LeituraCatalogo} (indisponibilidade e credencial recusada).
  */
 @Repository
 public class CatalogoModelosJdbc implements CatalogoModelos {
@@ -78,9 +67,6 @@ public class CatalogoModelosJdbc implements CatalogoModelos {
              WHERE v.id_modelo = :idModelo AND v.versao = :versao
             """;
 
-    /** SQLSTATE classe 28: autorização/credencial recusada (ex.: 28P01, senha inválida). */
-    private static final String CLASSE_CREDENCIAL_RECUSADA = "28";
-
     /**
      * O jsonb da view usa snake_case e pode ganhar campos novos sem quebrar a leitura (propriedade desconhecida é
      * ignorada). Campo obrigatório ausente ou nulo NÃO vira 0/false: os registros de leitura têm tipos anuláveis e
@@ -92,26 +78,16 @@ public class CatalogoModelosJdbc implements CatalogoModelos {
             .build();
 
     private final JdbcClient jdbc;
-    private final TransactionTemplate leitura;
+    private final LeituraCatalogo leitura;
 
-    /**
-     * @param prazoLeitura prazo total de uma leitura (todas as consultas da requisição juntas). Vem do mesmo
-     *     {@code spring.jdbc.template.query-timeout}: com prazo na transação, o Spring usa o tempo restante dela
-     *     NO LUGAR do query-timeout (não o menor dos dois), então dois valores distintos fariam um anular o outro.
-     */
-    public CatalogoModelosJdbc(JdbcClient jdbc, PlatformTransactionManager transacoes,
-            @Value("${spring.jdbc.template.query-timeout:5s}") Duration prazoLeitura) {
+    public CatalogoModelosJdbc(JdbcClient jdbc, LeituraCatalogo leitura) {
         this.jdbc = jdbc;
-        this.leitura = new TransactionTemplate(transacoes);
-        this.leitura.setReadOnly(true);
-        // A listagem faz duas consultas: sem prazo na transação, somariam até 2x o query-timeout. Com prazo, cada
-        // consulta recebe o que resta dele e, vencido, a seguinte nem é enviada (TransactionTimedOutException).
-        this.leitura.setTimeout((int) Math.max(1, prazoLeitura.toSeconds()));
+        this.leitura = leitura;
     }
 
     @Override
     public Pagina<ModeloResumo> listar(ConsultaModelos consulta) {
-        return executar(() -> leitura.execute(status -> {
+        return leitura.ler(() -> {
             var pedido = consulta.pagina();
             String situacao = consulta.situacao() == null ? null : consulta.situacao().name();
 
@@ -137,12 +113,12 @@ public class CatalogoModelosJdbc implements CatalogoModelos {
                     .single();
 
             return Pagina.de(itens, pedido, total);
-        }));
+        });
     }
 
     @Override
     public Optional<ModeloDetalhe> buscar(ChaveModelo chave) {
-        return executar(() -> leitura.execute(status -> jdbc.sql(SQL_DETALHE)
+        return leitura.ler(() -> jdbc.sql(SQL_DETALHE)
                 .param("idModelo", chave.idModelo())
                 .param("versao", chave.versao())
                 .query((rs, linha) -> new ModeloDetalhe(
@@ -154,7 +130,7 @@ public class CatalogoModelosJdbc implements CatalogoModelos {
                         rs.getObject("data_hora_atualizacao", OffsetDateTime.class),
                         lerTemplateEstrutural(rs),
                         lerTemplateVariavel(rs)))
-                .optional()));
+                .optional());
     }
 
     /**
@@ -237,32 +213,4 @@ public class CatalogoModelosJdbc implements CatalogoModelos {
         }
     }
 
-    /**
-     * Traduz falha de disponibilidade (sem conexão, pool esgotado, consulta ou prazo da transação vencidos) em
-     * exceção de domínio (503). Credencial recusada é erro de configuração (500, ERROR). Erro de SQL, de dado ou
-     * de transação que não seja indisponibilidade (ex.: falha no commit) segue como está e vira 500 na borda.
-     */
-    static <T> T executar(Supplier<T> consulta) {
-        try {
-            return consulta.get();
-        } catch (TransientDataAccessException | DataAccessResourceFailureException
-                | CannotCreateTransactionException | TransactionTimedOutException e) {
-            String credencialRecusada = sqlStateDeCredencialRecusada(e);
-            if (credencialRecusada != null) {
-                throw new CredencialBancoRecusadaException(credencialRecusada, e);
-            }
-            throw new CatalogoIndisponivelException(e);
-        }
-    }
-
-    /** SQLSTATE da classe 28 em qualquer ponto da cadeia de causas, ou null se não houver. */
-    private static String sqlStateDeCredencialRecusada(Throwable erro) {
-        for (Throwable atual = erro; atual != null; atual = atual.getCause()) {
-            if (atual instanceof SQLException sql && sql.getSQLState() != null
-                    && sql.getSQLState().startsWith(CLASSE_CREDENCIAL_RECUSADA)) {
-                return sql.getSQLState();
-            }
-        }
-        return null;
-    }
 }

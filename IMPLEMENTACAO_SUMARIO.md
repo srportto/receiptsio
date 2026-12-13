@@ -217,6 +217,28 @@ Fecha o ciclo de vida de um modelo: clonar uma versão para começar a próxima,
   e a query com COMPPIX v2 e v4 ambas `ATIVO`. O CLI do Bruno não foi executado (o `npx` é bloqueado no ambiente): o mesmo fluxo foi
   rodado por `curl`, com a saída em `C:\Users\Caiqu\AppData\Local\Temp\claude\acd3dba5fc84f60d\8d1b7c7c-a873-4bab-b06a-6b08b89112b4\scratchpad\e2e-curl.log`.
 
+### 7.2 Portal web de gestão (change `gestao-comprovantesweb`, 2026-12-13)
+
+Portal protótipo de uso local em `apps/gestao-comprovantesweb` (Vite + React + TypeScript estrito, Mantine, TanStack Query, Zod,
+openapi-fetch). Detalhes, comandos e ordem de subida em `apps/gestao-comprovantesweb/README.md`.
+
+- **O que entrega:** lista de modelos com filtros e página na URL; detalhe com templates, campos, descrição efetiva e checklist de
+  publicação; telas de campos e de templates; novo modelo; editor do rascunho (descrição, criar e vincular template, renomear, lista
+  de campos com indexadores); clone e publicação; tratamento de 412, 404, 409, 422 e 503 com a mesma chave de intenção.
+- **Como fala com as APIs:** só pelo proxy do servidor de desenvolvimento (`/api/query` → 9080, `/api/command` → 9081). Sem CORS nas
+  APIs. Chave `Idempotency-Key` por intenção, `If-Match` com o último `ETag`, erros RFC 9457 convertidos em `ErroApi`.
+- **Testes:** 90 testes em 13 arquivos, todos verdes (Vitest, Testing Library, MSW). `typecheck` e `lint` sem erros; a verificação
+  dos tipos gerados (`verificar:api`) confirma que `src/api/gerado` está em dia com os dois contratos.
+- **Ponta a ponta (banco descartável, até a `v1.0.09`, as três aplicações de pé, `curl` pelo proxy do portal):** seed com
+  `COMPPIX` v2, `COMPTED` v1 e `COMPBOL` v1 ativos; clone de `COMPPIX` v2 → v4 (201); descrição alterada, templates renomeados,
+  `canal_pagamento` adicionado no fim da lista do variável e v4 publicada, com v2 e v4 `ATIVO` na query; publicação de `COMPBOL` v2
+  recusada com 422 em `templateEstrutural.posicaoIndexador`; duas abas com o mesmo `ETag` (200 e 412). Com a command parada, o
+  `POST` de modelo e de template devolveu 502 do proxy (não o 503 da API), tratado pelo portal como erro inesperado; após a volta,
+  a mesma chave gerou 201 e o replay 201 igual, com um único modelo `COMPWEB` e um único template no banco.
+- **Pendência resolvida:** o 502 do proxy com a command parada agora cai em "Serviço indisponível" com "Tentar novamente"
+  (`src/api/problema.ts` trata 502 e 504 sem Problem Details como `indisponivel`). O passo 5 foi repetido no banco descartável:
+  502 com a command parada; após a volta, 201 e replay 201 com a mesma chave, um único `COMPWEB` e um único template.
+
 ## 8. Próximos passos (fora de escopo)
 
 1. ~~**Publicação**~~ entregue na change `gestao-comprovantescommand-publicacao-clone` (seção 7.1). Pendente: `ATIVO ↔ INATIVO` (inativar uma versão) não tem rota.

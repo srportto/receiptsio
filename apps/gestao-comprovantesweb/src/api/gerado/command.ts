@@ -51,7 +51,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Cria um template estrutural em rascunho, sem campos */
+        /**
+         * Cria um template estrutural em rascunho, vazio ou como cópia de outro template
+         * @description Cria, numa única transação, um template estrutural `RASCUNHO`. Sem `idTemplateOrigem`, nasce sem `campos`.
+         *     Com `idTemplateOrigem` (estrutural, `RASCUNHO` ou `PUBLICADO`), nasce com as mesmas associações da origem
+         *     (`idCampo`, `ordem`, `aceitaNuloVazio`, `posicaoIndexador` e `descricaoCampoTemplate`) e a resposta já traz
+         *     esses campos. A origem não é alterada e mantém o `ETag`. A `descricao` não é herdada: ausente, fica nula.
+         *     Origem inexistente ou de outro tipo responde 422 apontando `idTemplateOrigem`, e nada é criado.
+         */
         post: operations["criarTemplateEstrutural"];
         delete?: never;
         options?: never;
@@ -119,7 +126,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Cria um template variável em rascunho, sem campos */
+        /**
+         * Cria um template variável em rascunho, vazio ou como cópia de outro template
+         * @description Cria, numa única transação, um template variável `RASCUNHO`. Sem `idTemplateOrigem`, nasce sem `campos`. Com
+         *     `idTemplateOrigem` (variável, `RASCUNHO` ou `PUBLICADO`), nasce com as mesmas associações da origem (`idCampo`,
+         *     `ordem`, `aceitaNuloVazio` e `descricaoCampoTemplate`) e a resposta já traz esses campos. A origem não é alterada
+         *     e mantém o `ETag`. A `descricao` não é herdada: ausente, fica nula. Origem inexistente ou de outro tipo responde
+         *     422 apontando `idTemplateOrigem`, e nada é criado.
+         */
         post: operations["criarTemplateVariavel"];
         delete?: never;
         options?: never;
@@ -247,6 +261,11 @@ export interface paths {
          *     `aceitaNuloVazio`, `posicaoIndexador` e `descricaoCampoTemplate`) são copiadas. Os campos não são copiados: são
          *     referenciados, pois o catálogo de campos é global. Uma origem sem template gera um clone sem aquele template.
          *
+         *     Cada tipo de template é tratado à parte. Se o corpo informa `idTemplateEstrutural` ou `idTemplateVariavel`, o
+         *     clone referencia esse template (que pode estar em `RASCUNHO` ou `PUBLICADO`), sem copiá-lo nem alterá-lo, e não
+         *     copia o template daquele tipo da origem. Um id informado que não existe responde 422 apontando a propriedade.
+         *     `null` em qualquer propriedade do corpo, inclusive `descricao`, é recusado com 400, pois o contrato não o aceita: ausente é o que herda ou copia.
+         *
          *     A origem pode estar em qualquer situação (`RASCUNHO`, `ATIVO` ou `INATIVO`) e permanece inalterada, com o mesmo
          *     `ETag` dos templates. A `descricao` do modelo novo é a do corpo ou, se ausente, a da origem; depois ela e os
          *     nomes dos templates copiados podem ser editados pelos `PATCH` (com o `ETag` devolvido pelo clone).
@@ -354,6 +373,8 @@ export interface components {
         TemplateCriacao: {
             nome: components["schemas"]["Nome"];
             descricao?: components["schemas"]["Descricao"] | null;
+            /** @description Template do mesmo tipo cujas associações são copiadas para o novo (opcional, não nulo). Não é herdado nome nem descrição. */
+            idTemplateOrigem?: components["schemas"]["IdTemplate"];
         };
         /** @description JSON Merge Patch. Ausente = inalterado; `descricao` nula limpa a descrição. */
         TemplateAlteracao: {
@@ -389,9 +410,16 @@ export interface components {
             idTemplateEstrutural?: components["schemas"]["IdTemplate"] | null;
             idTemplateVariavel?: components["schemas"]["IdTemplate"] | null;
         };
-        /** @description Corpo opcional do clone. Sem `descricao`, o modelo novo herda a da origem. */
+        /**
+         * @description Corpo opcional do clone. Sem `descricao`, o modelo novo herda a da origem. Cada `idTemplate*` ausente faz o clone
+         *     copiar o template daquele tipo da origem; presente, referencia o informado (sem copiar). Nenhuma propriedade aceita `null` (400), inclusive `descricao`: ausente é o que herda ou copia.
+         */
         ClonagemModelo: {
             descricao?: components["schemas"]["Descricao"];
+            /** @description Template estrutural existente a referenciar (`RASCUNHO` ou `PUBLICADO`), sem cópia. */
+            idTemplateEstrutural?: components["schemas"]["IdTemplate"];
+            /** @description Template variável existente a referenciar (`RASCUNHO` ou `PUBLICADO`), sem cópia. */
+            idTemplateVariavel?: components["schemas"]["IdTemplate"];
         };
         /** @description JSON Merge Patch. Ausente = inalterado; template `null` desvincula a parte. */
         ModeloAlteracao: {
@@ -898,17 +926,11 @@ export interface operations {
         };
         requestBody: {
             content: {
-                /**
-                 * @example {
-                 *       "nome": "Estrutura DOC v1",
-                 *       "descricao": "Campos obrigatórios do comprovante de DOC"
-                 *     }
-                 */
                 "application/json": components["schemas"]["TemplateCriacao"];
             };
         };
         responses: {
-            /** @description Template criado em `RASCUNHO` com `campos` vazio (ou resposta original repetida). */
+            /** @description Template criado em `RASCUNHO` (ou resposta original repetida). */
             201: {
                 headers: {
                     Location: components["headers"]["Location"];
@@ -934,7 +956,18 @@ export interface operations {
             409: components["responses"]["ChaveIdempotenciaEmUso"];
             413: components["responses"]["CorpoGrandeDemais"];
             415: components["responses"]["TipoDeMidiaNaoSuportado"];
-            422: components["responses"]["ChaveIdempotenciaReutilizada"];
+            /**
+             * @description `idTemplateOrigem` inexistente ou de outro tipo (`errors[].parametro = idTemplateOrigem`), ou a
+             *     `Idempotency-Key` foi reutilizada com outro corpo. Nada é criado.
+             */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
             500: components["responses"]["ErroInterno"];
             503: components["responses"]["Indisponivel"];
         };
@@ -1098,16 +1131,11 @@ export interface operations {
         };
         requestBody: {
             content: {
-                /**
-                 * @example {
-                 *       "nome": "Variáveis DOC v1"
-                 *     }
-                 */
                 "application/json": components["schemas"]["TemplateCriacao"];
             };
         };
         responses: {
-            /** @description Template criado em `RASCUNHO` com `campos` vazio (ou resposta original repetida). */
+            /** @description Template criado em `RASCUNHO` (ou resposta original repetida). */
             201: {
                 headers: {
                     Location: components["headers"]["Location"];
@@ -1133,7 +1161,18 @@ export interface operations {
             409: components["responses"]["ChaveIdempotenciaEmUso"];
             413: components["responses"]["CorpoGrandeDemais"];
             415: components["responses"]["TipoDeMidiaNaoSuportado"];
-            422: components["responses"]["ChaveIdempotenciaReutilizada"];
+            /**
+             * @description `idTemplateOrigem` inexistente ou de outro tipo (`errors[].parametro = idTemplateOrigem`), ou a
+             *     `Idempotency-Key` foi reutilizada com outro corpo. Nada é criado.
+             */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
             500: components["responses"]["ErroInterno"];
             503: components["responses"]["Indisponivel"];
         };
@@ -1596,7 +1635,7 @@ export interface operations {
             413: components["responses"]["CorpoGrandeDemais"];
             415: components["responses"]["TipoDeMidiaNaoSuportado"];
             /**
-             * @description A próxima versão passaria de 999 (`errors[].parametro = versao`), ou a `Idempotency-Key` foi reutilizada
+             * @description A próxima versão passaria de 999 (`errors[].parametro = versao`), um `idTemplateEstrutural` ou `idTemplateVariavel` informado não existe (apontado pelo próprio nome), ou a `Idempotency-Key` foi reutilizada
              *     com outro corpo. Nada é criado.
              */
             422: {

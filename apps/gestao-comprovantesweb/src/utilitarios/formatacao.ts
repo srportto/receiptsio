@@ -14,3 +14,9 @@ export function formatarDataHora(iso: string): string {
 }
 
 export const rotulosSimNao = (valor: boolean): string => (valor ? 'Sim' : 'Não');
+
+// "sem uso", "1 modelo" ou "N modelos", conforme a quantidade de modelos que usam o template.
+export function rotuloUso(quantidade: number): string {
+  if (quantidade === 0) return 'sem uso';
+  return quantidade === 1 ? '1 modelo' : `${quantidade} modelos`;
+}

@@ -1,4 +1,5 @@
 import { http, HttpResponse } from 'msw';
+import type { components } from '../api/gerado/query.ts';
 import {
   camposResumo,
   detalhesModelo,
@@ -101,4 +102,15 @@ export function consultasPadrao() {
       return HttpResponse.json(detalhe);
     }),
   ];
+}
+
+// Códigos de modelo que a listagem responde como inexistentes (sem versões). Os demais códigos seguem para os
+// handlers padrão: o MSW passa adiante quando o resolver devolve `undefined`. Usado nos testes de "código novo".
+export function codigosLivres(...codigos: string[]) {
+  return http.get(`${QUERY}/modelos`, ({ request }) => {
+    const parametros = new URL(request.url).searchParams;
+    const idModelo = parametros.get('idModelo');
+    if (idModelo === null || !codigos.includes(idModelo)) return undefined;
+    return HttpResponse.json(paginar<components['schemas']['ModeloResumo']>([], parametros));
+  });
 }

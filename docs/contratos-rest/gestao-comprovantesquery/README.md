@@ -11,7 +11,7 @@ API somente leitura do catálogo de modelos de comprovante, para a tela web de a
 | Listar | `GET /modelos` | filtros opcionais `situacao`, `idModelo`, `versao`; paginação `page` (a partir de 1) e `size` (padrão 20, máx. 100) |
 | Detalhar | `GET /modelos/{idModelo}/versoes/{versao}` | modelo + templates estrutural e variável, cada um com `situacao` (`RASCUNHO`/`PUBLICADO`) e campos; o template é `null` em modelo `RASCUNHO` que ainda não o tem |
 | Listar campos | `GET /campos` | filtros opcionais `nome` (trecho, sem distinguir maiúsculas; vazio = 400) e `tipoDado`; `page` e `size` (padrão 20, máx. 100) |
-| Listar templates estruturais | `GET /templates-estruturais` | filtros opcionais `situacao` (`RASCUNHO`/`PUBLICADO`) e `nome`; itens com `quantidadeCampos`; inclui templates órfãos |
+| Listar templates estruturais | `GET /templates-estruturais` | filtros opcionais `situacao` (`RASCUNHO`/`PUBLICADO`) e `nome`; itens com `quantidadeCampos`, `quantidadeModelosQueUsam` (modelos de qualquer situação que o referenciam) e `possuiIndexador1` (nulo nos variáveis); inclui templates órfãos |
 | Listar templates variáveis | `GET /templates-variaveis` | mesmos filtros e regras de `GET /templates-estruturais` |
 | Detalhar template estrutural | `GET /templates-estruturais/{idTemplate}` | campos em `ordem`, `modelosQueUsam` (até 200, `modelosQueUsamTruncado`); 404 se não existir ou for de outro tipo; sem `ETag` |
 | Detalhar template variável | `GET /templates-variaveis/{idTemplate}` | mesmas regras do detalhe estrutural, sem `posicaoIndexador` nos campos |

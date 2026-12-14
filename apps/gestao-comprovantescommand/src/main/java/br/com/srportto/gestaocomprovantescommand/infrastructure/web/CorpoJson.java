@@ -75,6 +75,17 @@ final class CorpoJson {
         return valor.asString();
     }
 
+    /**
+     * Propriedade que, quando presente, não pode ser nula. {@link #texto} devolve nulo tanto para ausente quanto para nulo,
+     * então a presença é conferida aqui, na borda: um {@code null} explícito nunca pode virar "sem valor" em silêncio.
+     */
+    void recusarNula(String nome) {
+        JsonNode valor = objeto.get(nome);
+        if (valor != null && valor.isNull()) {
+            erro(nome, "não pode ser nulo; omita a propriedade para não informar");
+        }
+    }
+
     Integer inteiro(String nome) {
         JsonNode valor = objeto.get(nome);
         if (valor == null || valor.isNull()) {

@@ -77,7 +77,7 @@ src/
     consultas/  hooks de leitura (TanStack Query) sobre a query
     comandos/   hooks de escrita sobre a command (criar, alterar, clonar, publicar, substituir campos)
     gerado/     tipos gerados dos contratos OpenAPI (não editar)
-  telas/        campos/, modelos/ (lista, detalhe, editor do rascunho, clone, publicação), templates/
+  telas/        campos/, modelos/ (lista, detalhe, novo modelo, editor do rascunho, clone, publicação, seletor de template), templates/
   componentes/  Layout, EstadoErro, Situacao, ChecklistPublicacao, TabelaCampos, EmBreve
   utilitarios/  formatação de datas e parâmetros de URL
   teste/        setup do Vitest, MSW e renderização com provedores
@@ -98,6 +98,30 @@ scripts/        geração e verificação dos tipos da API
 - **Problem Details.** `problema.ts` converte a resposta de erro para um formato único (`ErroApi`), com `errosPorCampo` a partir de
   `errors[]` (`campos[2].ordem` vira `campos.2.ordem`) e `Retry-After` quando existir. Corpo que não é JSON e falha de rede
   também viram erro tratado.
+
+## Escolha de template
+
+O mesmo seletor (`src/telas/modelos/SeletorTemplate.tsx`) atende Novo modelo, Clonar e o editor do rascunho, para o template
+estrutural e para o variável. Ele lista os templates pela query, 10 por página, com filtro por situação e por nome (a busca
+só dispara 300 ms depois da última tecla). Cada linha mostra situação, campos, uso ("sem uso" ou o número de modelos) e, no
+estrutural, indexador 1. A **Prévia** abre os campos e os modelos que usam o template.
+
+- **Usar** referencia o template. Um publicado fica somente leitura. Um rascunho que outro modelo já usa pede confirmação, com a
+  lista dos modelos e o botão **Copiar** em destaque.
+- **Copiar** e **Criar novo** abrem o `ModalTemplate`, que cria o template pela command (a cópia manda `idTemplateOrigem`, com
+  nome e descrição sugeridos da origem) e deixa o template criado como escolha.
+
+Nas telas:
+
+- **Novo modelo** (`NovoModelo.tsx`): depois de digitar um código válido e de uma pausa, confere na query se ele existe. Se existir,
+  lista as versões com **Clonar** no lugar dos seletores. Se a conferência falhar, os seletores ficam liberados e o envio decide.
+- **Clonar** (`ClonarModelo.tsx`): cada seletor começa em "copiar da origem" (ou "definir depois", se a origem não tem aquele
+  template). Só os templates trocados são enviados.
+- **Editor do rascunho** (`BlocoTemplate.tsx`, `EditorRascunho.tsx`): template vinculado tem **Trocar** (pede confirmação se há
+  alteração não salva) e **Desvincular**. Template publicado é somente leitura, com **Copiar para editar**. Sem template, aparece
+  o seletor. Cada template tem seus próprios formulários, e a troca os desmonta. Falha de vínculo mostra **Vincular**, que repete
+  só a ligação.
+- **Lista de templates** (`src/telas/templates/ListaTemplates.tsx`): coluna **Uso**.
 
 ## Testes
 

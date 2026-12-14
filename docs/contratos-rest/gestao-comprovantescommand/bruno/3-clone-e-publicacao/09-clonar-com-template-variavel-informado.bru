@@ -1,0 +1,47 @@
+meta {
+  name: Clonar COMPPIX v2 informando Variáveis TED v1 (201, variável referenciado)
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{baseUrl}}/modelos/COMPPIX/versoes/2/clones
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  Idempotency-Key: clone-ted-{{sufixo}}
+}
+
+body:json {
+  {
+    "descricao": "Comprovante de PIX com variáveis do TED",
+    "idTemplateVariavel": "{{idTemplateVariavelTed}}"
+  }
+}
+
+script:post-response {
+  bru.setVar("versaoCloneTed", res.body.versao);
+  bru.setVar("idTemplateEstruturalCloneTed", res.body.idTemplateEstrutural);
+}
+
+tests {
+  test("201 em RASCUNHO; o variável é o informado (referenciado) e o estrutural é cópia nova", function () {
+    expect(res.status).to.equal(201);
+    expect(res.body.situacao).to.equal("RASCUNHO");
+    expect(res.body.idModelo).to.equal("COMPPIX");
+    expect(res.body.idTemplateVariavel).to.equal(bru.getVar("idTemplateVariavelTed"));
+    expect(res.body.idTemplateEstrutural).to.be.a("string");
+    expect(res.body.idTemplateEstrutural).to.not.equal(bru.getVar("idTemplateVariavelTed"));
+    expect(res.headers["location"]).to.equal("/modelos/COMPPIX/versoes/" + res.body.versao);
+  });
+}
+
+docs {
+  Cria a próxima versão de COMPPIX (RASCUNHO). Só `idTemplateVariavel` foi informado: o estrutural é copiado da v2 (um template
+  novo) e o variável é apenas referenciado. O executor confere no SQL que a tabela de variáveis não ganhou linha.
+  Esta requisição cria uma versão nova (RASCUNHO). Não há requisição depois dela na pasta; a listagem ATIVO (07) roda antes
+  e continua válida, pois a versão nova não é ATIVO.
+}

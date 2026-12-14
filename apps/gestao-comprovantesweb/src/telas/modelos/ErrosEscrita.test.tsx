@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { servidor } from '../../teste/setup.ts';
-import { consultasPadrao, problema } from '../../teste/consultas.ts';
+import { codigosLivres, consultasPadrao, problema } from '../../teste/consultas.ts';
 import { renderizarRota } from '../../teste/renderizar.tsx';
 
 // Tarefa 4.5: tratamento transversal dos erros dos contratos nos fluxos de escrita.
@@ -64,7 +64,8 @@ function criacaoComFalhaInicial(chaves: (string | null)[], recursos: Map<string,
 }
 
 beforeEach(() => {
-  servidor.use(...consultasPadrao());
+  // COMPDOC é código livre nestes testes (a fixture da query traz COMPDOC v1, que faria a tela pedir outro código).
+  servidor.use(codigosLivres('COMPDOC'), ...consultasPadrao());
 });
 
 afterEach(() => {

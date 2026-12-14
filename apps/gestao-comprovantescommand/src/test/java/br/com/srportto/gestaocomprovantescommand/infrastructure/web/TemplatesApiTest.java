@@ -1,9 +1,11 @@
 package br.com.srportto.gestaocomprovantescommand.infrastructure.web;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import br.com.srportto.gestaocomprovantescommand.infrastructure.persistence.Admin;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -252,5 +254,157 @@ class TemplatesApiTest extends ApiTest {
         api.patch("/templates-variaveis/" + id, "{\"nome\":\"Segundo\"}", ifMatch(etagLido)).status(412)
                 .cumpreContrato("ProblemDetails");
         assertEquals("Primeiro", api.get("/templates-variaveis/" + id).json().get("nome").asString());
+    }
+
+    // ---------------------------------------------------------------- criar template como cópia (idTemplateOrigem)
+
+    private static String corpoCopia(String nome, String origem) {
+        return "{\"nome\":\"" + nome + "\",\"idTemplateOrigem\":\"" + origem + "\"}";
+    }
+
+    private static Object situacaoEstrutural(String id) {
+        return Admin.valor("SELECT situacao FROM catalogo.template_estrutural WHERE id_template_estrutural = "
+                + "CAST(? AS uuid)", id);
+    }
+
+    @Test
+    @DisplayName("Copiar template estrutural publicado: 201 em RASCUNHO com os campos da origem; origem intacta, mesmo ETag")
+    void copiarEstruturalPublicado() {
+        String origem = templateEstruturalDe("COMPPIX", 2);
+        String etagAntes = etagEstrutural(origem);
+        var associacoesAntes = ClonagemModeloApiTest.associacoesEstruturais(origem);
+        assertFalse(associacoesAntes.isEmpty());
+        var resposta = api.post("/templates-estruturais", corpoCopia("Copia PIX", origem), comChave())
+                .status(201).cumpreContrato("TemplateEstrutural");
+        String copia = resposta.json().get("idTemplate").asString();
+        try {
+            assertEquals("RASCUNHO", resposta.json().get("situacao").asString());
+            assertEquals("Copia PIX", resposta.json().get("nome").asString());
+            assertEquals(camposPorOrdem(api.get("/templates-estruturais/" + origem).status(200).json()),
+                    camposPorOrdem(resposta.json()));
+            assertEquals(associacoesAntes, ClonagemModeloApiTest.associacoesEstruturais(copia));
+            assertEquals(etagAntes, etagEstrutural(origem));
+            assertEquals("PUBLICADO", situacaoEstrutural(origem));
+        } finally {
+            ClonagemModeloApiTest.apagarTemplateEstrutural(copia);
+        }
+    }
+
+    @Test
+    @DisplayName("Cópia editável e independente: substituir os campos da cópia com o ETag da criação não muda a origem")
+    void copiaEditavelEIndependente() {
+        String origem = templateEstruturalDe("COMPPIX", 2);
+        var associacoesAntes = ClonagemModeloApiTest.associacoesEstruturais(origem);
+        var criado = api.post("/templates-estruturais", corpoCopia("Copia editavel", origem), comChave()).status(201);
+        String copia = criado.json().get("idTemplate").asString();
+        try {
+            var alterado = api.put("/templates-estruturais/" + copia + "/campos",
+                    lista(item("valor", 1, false, null)), ifMatch(criado.etag())).status(200)
+                    .cumpreContrato("TemplateEstrutural");
+            assertEquals(List.of("valor:-"), camposPorOrdem(alterado.json()));
+            assertEquals(associacoesAntes, ClonagemModeloApiTest.associacoesEstruturais(origem));
+        } finally {
+            ClonagemModeloApiTest.apagarTemplateEstrutural(copia);
+        }
+    }
+
+    @Test
+    @DisplayName("Copiar template variável publicado: 201 em RASCUNHO com as associações da origem; origem intacta")
+    void copiarVariavelPublicado() {
+        String origem = templateVariavelDe("COMPPIX", 2);
+        var associacoesAntes = ClonagemModeloApiTest.associacoesVariaveis(origem);
+        assertFalse(associacoesAntes.isEmpty());
+        String etagAntes = api.get("/templates-variaveis/" + origem).status(200).etag();
+        var resposta = api.post("/templates-variaveis", corpoCopia("Copia variavel", origem), comChave())
+                .status(201).cumpreContrato("TemplateVariavel");
+        String copia = resposta.json().get("idTemplate").asString();
+        try {
+            assertEquals("RASCUNHO", resposta.json().get("situacao").asString());
+            assertEquals(associacoesAntes, ClonagemModeloApiTest.associacoesVariaveis(copia));
+            assertEquals(etagAntes, api.get("/templates-variaveis/" + origem).status(200).etag());
+        } finally {
+            ClonagemModeloApiTest.apagarTemplateVariavel(copia);
+        }
+    }
+
+    @Test
+    @DisplayName("Descrição não é herdada: a cópia sem descricao fica com descricao nula")
+    void descricaoNaoHerdada() {
+        String origem = api.post("/templates-estruturais", "{\"nome\":\"Origem com descricao\","
+                + "\"descricao\":\"descricao da origem\"}", comChave()).status(201).json().get("idTemplate").asString();
+        String copia = null;
+        try {
+            var resposta = api.post("/templates-estruturais", corpoCopia("Copia sem descricao", origem), comChave())
+                    .status(201).cumpreContrato("TemplateEstrutural");
+            copia = resposta.json().get("idTemplate").asString();
+            assertTrue(resposta.json().get("descricao").isNull());
+            assertEquals("descricao da origem", api.get("/templates-estruturais/" + origem).status(200).json()
+                    .get("descricao").asString());
+        } finally {
+            if (copia != null) {
+                ClonagemModeloApiTest.apagarTemplateEstrutural(copia);
+            }
+            ClonagemModeloApiTest.apagarTemplateEstrutural(origem);
+        }
+    }
+
+    @Test
+    @DisplayName("Origem inexistente: 422 apontando idTemplateOrigem e nenhum template criado")
+    void origemInexistente() {
+        long antes = Admin.numero("SELECT count(*) FROM catalogo.template_estrutural");
+        assertEquals(List.of("idTemplateOrigem"), api.post("/templates-estruturais",
+                corpoCopia("Copia sem origem", UUID.randomUUID().toString()), comChave()).status(422)
+                .cumpreContrato("ProblemDetails").parametros());
+        assertEquals(antes, Admin.numero("SELECT count(*) FROM catalogo.template_estrutural"));
+    }
+
+    @Test
+    @DisplayName("Origem do outro tipo: estrutural informado no POST de variável responde 422 apontando idTemplateOrigem")
+    void origemDoOutroTipo() {
+        long antes = Admin.numero("SELECT count(*) FROM catalogo.template_variavel");
+        assertEquals(List.of("idTemplateOrigem"), api.post("/templates-variaveis",
+                corpoCopia("Copia do outro tipo", templateEstruturalDe("COMPPIX", 2)), comChave()).status(422)
+                .cumpreContrato("ProblemDetails").parametros());
+        assertEquals(antes, Admin.numero("SELECT count(*) FROM catalogo.template_variavel"));
+    }
+
+    @Test
+    @DisplayName("Retry da cópia com a mesma Idempotency-Key e corpo: mesmo 201 e mesmo idTemplate, uma só cópia")
+    void retryDaCopia() {
+        String origem = templateEstruturalDe("COMPPIX", 2);
+        var chave = comChave();
+        String corpo = corpoCopia("Copia retry", origem);
+        var primeira = api.post("/templates-estruturais", corpo, chave).status(201).cumpreContrato("TemplateEstrutural");
+        String copia = primeira.json().get("idTemplate").asString();
+        try {
+            var repetida = api.post("/templates-estruturais", corpo, chave).status(201)
+                    .cumpreContrato("TemplateEstrutural");
+            assertEquals(primeira.corpo(), repetida.corpo());
+            assertEquals(1L, Admin.numero("SELECT count(*) FROM catalogo.template_estrutural "
+                    + "WHERE nome_template = 'Copia retry'"));
+        } finally {
+            ClonagemModeloApiTest.apagarTemplateEstrutural(copia);
+        }
+    }
+
+    @Test
+    @DisplayName("idTemplateOrigem nulo no POST: 400 apontando a propriedade (não nulável) e nada criado")
+    void origemNula() {
+        long antes = Admin.numero("SELECT count(*) FROM catalogo.template_estrutural");
+        assertEquals(List.of("idTemplateOrigem"), api.post("/templates-estruturais",
+                "{\"nome\":\"Copia nula\",\"idTemplateOrigem\":null}", comChave()).status(400)
+                .cumpreContrato("ProblemDetails").parametros());
+        assertEquals(antes, Admin.numero("SELECT count(*) FROM catalogo.template_estrutural"));
+    }
+
+    @Test
+    @DisplayName("idTemplateOrigem no PATCH de template: 400 apontando a propriedade desconhecida, e nada muda")
+    void origemNaAlteracao() {
+        String id = criarEstrutural("Estrutura origem no patch");
+        String etag = etagEstrutural(id);
+        assertEquals(List.of("idTemplateOrigem"), api.patch("/templates-estruturais/" + id,
+                "{\"idTemplateOrigem\":\"" + templateEstruturalDe("COMPPIX", 2) + "\"}", ifMatch(etag)).status(400)
+                .cumpreContrato("ProblemDetails").parametros());
+        assertEquals(etag, etagEstrutural(id));
     }
 }

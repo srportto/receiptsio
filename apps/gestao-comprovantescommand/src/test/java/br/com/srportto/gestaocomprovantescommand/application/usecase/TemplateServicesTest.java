@@ -48,7 +48,7 @@ class TemplateServicesTest {
         dataHora = portas.campos.semear("data_hora_transacao", TipoDado.DATA_HORA);
         valor = portas.campos.semear("valor", TipoDado.DECIMAL);
         criarEstrutural = new CriarTemplateService<TemplateEstrutural>(CriarTemplateService.ROTA_ESTRUTURAL, portas.transacao,
-                portas.chaves, portas.estruturais::criar, PortasEmMemoria::representar);
+                portas.chaves, portas.estruturais, portas.campos, d -> PortasEmMemoria.representar(d.template()));
         alterarEstrutural = new AlterarTemplateEstruturalService(portas.transacao, portas.estruturais, portas.campos,
                 PortasEmMemoria.RELOGIO);
         camposEstrutural = new SubstituirCamposTemplateEstruturalService(portas.transacao, portas.estruturais,

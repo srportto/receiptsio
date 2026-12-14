@@ -1,0 +1,33 @@
+meta {
+  name: Clonar com descricao null (400)
+  type: http
+  seq: 13
+}
+
+post {
+  url: {{baseUrl}}/modelos/COMPPIX/versoes/2/clones
+  body: json
+  auth: none
+}
+
+headers {
+  Idempotency-Key: clone-desc-null-{{sufixo}}
+}
+
+body:json {
+  {
+    "descricao": null
+  }
+}
+
+tests {
+  test("400 Problem Details apontando descricao", function () {
+    expect(res.status).to.equal(400);
+    expect(res.headers["content-type"]).to.contain("application/problem+json");
+    expect(res.body.errors.map(e => e.parametro)).to.include("descricao");
+  });
+}
+
+docs {
+  `null` em `descricao` do clone é recusado: o contrato não aceita `null`, e a ausência é que herda a descrição da origem. Nada é criado.
+}

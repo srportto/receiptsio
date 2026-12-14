@@ -146,6 +146,11 @@ class TemplatesVariaveisJpa implements TemplatesVariaveis {
                 .setParameter("origem", origem.valor())
                 .setParameter("agora", OffsetDateTime.now(relogio))
                 .executeUpdate();
+        // mesma razão do estrutural: o destino gerenciado tem a coleção vazia em memória, e a releitura precisa do refresh
+        TemplateVariavelEntity destinoGerenciado = entityManager.find(TemplateVariavelEntity.class, destino.valor());
+        if (destinoGerenciado != null) {
+            entityManager.refresh(destinoGerenciado);
+        }
     }
 
     /** Trava a raiz ({@code FOR UPDATE}) antes de ler as associações, na mesma transação (publicação, D3 passo 2). */

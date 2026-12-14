@@ -54,11 +54,13 @@ class TemplatesVariaveisController {
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<String> criar(@RequestHeader(value = "Idempotency-Key", required = false) String chave,
             @RequestBody JsonNode corpo) {
-        var json = CorpoJson.de(corpo, TemplatesEstruturaisController.PROPRIEDADES_TEMPLATE);
-        var comando = new CriarTemplateUseCase.Comando(chave, json.texto("nome"), json.texto("descricao"));
+        var json = CorpoJson.de(corpo, TemplatesEstruturaisController.PROPRIEDADES_CRIACAO);
+        json.recusarNula("idTemplateOrigem");
+        var comando = new CriarTemplateUseCase.Comando(chave, json.texto("nome"), json.texto("descricao"),
+                json.texto("idTemplateOrigem"));
         json.confirmar(v -> {
             CorpoJson.validarChave(v, comando.idempotencyKey());
-            NovoTemplate.de(v, comando.nome(), comando.descricao());
+            NovoTemplate.de(v, comando.nome(), comando.descricao(), comando.idTemplateOrigem());
         });
         return Cabecalhos.criacao(criarTemplate.criar(comando));
     }

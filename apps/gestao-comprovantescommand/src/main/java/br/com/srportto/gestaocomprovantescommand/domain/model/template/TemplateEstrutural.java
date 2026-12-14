@@ -20,7 +20,7 @@ import java.util.stream.Collectors;
  */
 public record TemplateEstrutural(IdTemplate idTemplate, Nome nome, Descricao descricao, SituacaoTemplate situacao,
         long versaoControle, OffsetDateTime dataHoraCriacao, OffsetDateTime dataHoraAtualizacao,
-        List<AssociacaoEstrutural> campos) {
+        List<AssociacaoEstrutural> campos) implements Template {
 
     public TemplateEstrutural {
         Objects.requireNonNull(idTemplate, "idTemplate");

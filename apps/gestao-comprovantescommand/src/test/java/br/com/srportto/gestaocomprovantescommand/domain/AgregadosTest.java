@@ -11,10 +11,12 @@ import br.com.srportto.gestaocomprovantescommand.domain.exception.TemplatePublic
 import br.com.srportto.gestaocomprovantescommand.domain.exception.VersaoDesatualizadaException;
 import br.com.srportto.gestaocomprovantescommand.domain.model.Alteracao;
 import br.com.srportto.gestaocomprovantescommand.domain.model.modelo.AlteracaoModelo;
+import br.com.srportto.gestaocomprovantescommand.domain.model.modelo.ClonagemModelo;
 import br.com.srportto.gestaocomprovantescommand.domain.model.modelo.Modelo;
 import br.com.srportto.gestaocomprovantescommand.domain.model.template.AlteracaoTemplate;
 import br.com.srportto.gestaocomprovantescommand.domain.model.template.AssociacaoEstrutural;
 import br.com.srportto.gestaocomprovantescommand.domain.model.template.AssociacaoVariavel;
+import br.com.srportto.gestaocomprovantescommand.domain.model.template.NovoTemplate;
 import br.com.srportto.gestaocomprovantescommand.domain.model.template.TemplateEstrutural;
 import br.com.srportto.gestaocomprovantescommand.domain.model.template.TemplateVariavel;
 import br.com.srportto.gestaocomprovantescommand.domain.model.validacao.ErroValidacao;
@@ -141,6 +143,19 @@ class AgregadosTest {
                 Alteracao.mantem())));
         assertEquals(List.of("nome"), parametros(v -> AlteracaoTemplate.de(v, Alteracao.define("n".repeat(101)),
                 Alteracao.mantem())));
+    }
+
+    @Test
+    @DisplayName("Clone: template informado malformado é erro de entrada apontando a propriedade")
+    void templateMalformadoNoClone() {
+        assertEquals(List.of("idTemplateEstrutural"), parametros(v -> ClonagemModelo.de(v, null, "nao-uuid", null)));
+    }
+
+    @Test
+    @DisplayName("Criação de template: idTemplateOrigem malformado é erro de entrada apontando a propriedade")
+    void origemMalformadaNaCriacao() {
+        assertEquals(List.of("idTemplateOrigem"), parametros(v -> NovoTemplate.de(v, "Estrutura DOC v1", null,
+                "nao-uuid")));
     }
 
     @Test

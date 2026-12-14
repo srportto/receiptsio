@@ -158,6 +158,12 @@ class TemplatesEstruturaisJpa implements TemplatesEstruturais {
                 .setParameter("origem", origem.valor())
                 .setParameter("agora", OffsetDateTime.now(relogio))
                 .executeUpdate();
+        // o destino já está gerenciado (criado com persist nesta transação) e com a coleção vazia em memória; a cópia é
+        // nativa e não a atualiza, então a releitura só vê as associações depois de um refresh (design D3)
+        TemplateEstruturalEntity destinoGerenciado = entityManager.find(TemplateEstruturalEntity.class, destino.valor());
+        if (destinoGerenciado != null) {
+            entityManager.refresh(destinoGerenciado);
+        }
     }
 
     /** Trava a raiz ({@code FOR UPDATE}) antes de ler as associações, na mesma transação (publicação, D3 passo 2). */

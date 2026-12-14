@@ -79,6 +79,8 @@ export interface paths {
          * @description Inclui templates sem modelo (órfãos). Filtros opcionais e combináveis (E lógico). Ordenação fixa:
          *     `nome` em minúsculas, por ordem de bytes UTF-8 (`COLLATE "C"`): determinística, mas letras acentuadas vêm
          *     depois de `z`. Depois `idTemplate`.
+         *     Cada item traz `quantidadeModelosQueUsam` (modelos de qualquer situação que referenciam o template) e
+         *     `possuiIndexador1` (se há campo na posição de indexador 1). Os dois são calculados só para os itens da página.
          */
         get: operations["listarTemplatesEstruturais"];
         put?: never;
@@ -98,7 +100,8 @@ export interface paths {
         };
         /**
          * Lista os templates variáveis (paginada)
-         * @description Mesmas regras de `GET /templates-estruturais`.
+         * @description Mesmas regras de `GET /templates-estruturais`. `possuiIndexador1` é sempre nulo, pois templates variáveis
+         *     não têm indexadores.
          */
         get: operations["listarTemplatesVariaveis"];
         put?: never;
@@ -273,6 +276,10 @@ export interface components {
             situacao: components["schemas"]["SituacaoTemplate"];
             /** @description Quantidade de campos associados ao template. */
             quantidadeCampos: number;
+            /** @description Modelos de qualquer situação (RASCUNHO, ATIVO ou INATIVO) que referenciam este template, do tipo listado. */
+            quantidadeModelosQueUsam: number;
+            /** @description Se há campo na posição de indexador 1. Sempre nulo nos templates variáveis, que não têm indexadores. */
+            possuiIndexador1: boolean | null;
             /** Format: date-time */
             dataHoraAtualizacao: string;
         };

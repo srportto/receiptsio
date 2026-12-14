@@ -118,6 +118,11 @@ public final class BancoDeTeste {
         return DriverManager.getConnection(urlJdbc(), USUARIO_ADMIN, SENHA_ADMIN);
     }
 
+    /** Conexão de superusuário a um contêiner próprio do teste (ver {@link #novoContainer()}). */
+    public static Connection conexaoAdmin(GenericContainer<?> container) throws SQLException {
+        return DriverManager.getConnection(urlJdbc(container), USUARIO_ADMIN, SENHA_ADMIN);
+    }
+
     /** Conexão como a role de leitura, a mesma credencial que a aplicação usa. */
     public static Connection conexaoLeitura() throws SQLException {
         return DriverManager.getConnection(urlJdbc(), "catalogo_leitura", SENHA_LEITURA);

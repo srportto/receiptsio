@@ -14,6 +14,17 @@ export function useModelos(filtros: FiltrosModelos) {
   });
 }
 
+// Versões existentes de um código, para a conferência da tela "Novo modelo" (GET com idModelo, size 100).
+// Chave `['modelos', { idModelo, size }]`, com `enabled` para só consultar código válido. O `refetch` ignora o cache.
+export function useVersoesDoCodigo(idModelo: string, habilitada: boolean) {
+  return useQuery({
+    queryKey: chaves.modelos({ idModelo, size: 100 }),
+    enabled: habilitada,
+    queryFn: async () =>
+      (await executar(() => clienteQuery.GET('/modelos', { params: { query: { idModelo, size: 100 } } }))).dados,
+  });
+}
+
 // Detalhe de um modelo com templates e campos (query). Chave `['modelo', idModelo, versao]`.
 export function useModelo(idModelo: string, versao: number) {
   return useQuery({

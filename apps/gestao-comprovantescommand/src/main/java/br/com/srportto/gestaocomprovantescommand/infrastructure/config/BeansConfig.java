@@ -14,6 +14,7 @@ import br.com.srportto.gestaocomprovantescommand.application.usecase.SubstituirC
 import br.com.srportto.gestaocomprovantescommand.application.usecase.SubstituirCamposTemplateVariavelService;
 import br.com.srportto.gestaocomprovantescommand.domain.model.campo.Campo;
 import br.com.srportto.gestaocomprovantescommand.domain.model.modelo.Modelo;
+import br.com.srportto.gestaocomprovantescommand.domain.model.template.DetalheTemplate;
 import br.com.srportto.gestaocomprovantescommand.domain.model.template.TemplateEstrutural;
 import br.com.srportto.gestaocomprovantescommand.domain.model.template.TemplateVariavel;
 import br.com.srportto.gestaocomprovantescommand.domain.port.in.AlterarModeloUseCase;
@@ -89,16 +90,18 @@ public class BeansConfig {
 
     @Bean
     CriarTemplateUseCase criarTemplateEstruturalUseCase(Transacao transacao, ChavesIdempotencia chaves,
-            TemplatesEstruturais estruturais, RepresentacaoCriacao<TemplateEstrutural> representacao) {
-        return new CriarTemplateService<>(CriarTemplateService.ROTA_ESTRUTURAL, transacao, chaves,
-                estruturais::criar, representacao);
+            TemplatesEstruturais estruturais, Campos campos,
+            RepresentacaoCriacao<DetalheTemplate<TemplateEstrutural>> representacao) {
+        return new CriarTemplateService<>(CriarTemplateService.ROTA_ESTRUTURAL, transacao, chaves, estruturais,
+                campos, representacao);
     }
 
     @Bean
     CriarTemplateUseCase criarTemplateVariavelUseCase(Transacao transacao, ChavesIdempotencia chaves,
-            TemplatesVariaveis variaveis, RepresentacaoCriacao<TemplateVariavel> representacao) {
-        return new CriarTemplateService<>(CriarTemplateService.ROTA_VARIAVEL, transacao, chaves,
-                variaveis::criar, representacao);
+            TemplatesVariaveis variaveis, Campos campos,
+            RepresentacaoCriacao<DetalheTemplate<TemplateVariavel>> representacao) {
+        return new CriarTemplateService<>(CriarTemplateService.ROTA_VARIAVEL, transacao, chaves, variaveis,
+                campos, representacao);
     }
 
     /** Publicação usa a mesma representação de modelo que a criação; o caso de uso troca o status para 200. */

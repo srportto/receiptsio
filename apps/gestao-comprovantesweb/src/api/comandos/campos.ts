@@ -21,6 +21,9 @@ export function useCriarCampo() {
           params: { header: { 'Idempotency-Key': chave } },
         }),
       ),
-    onSuccess: () => invalidarChaves(cliente, ['campos']),
+    // Sem `return` (ver useCriarTemplate): a releitura da lista fica em segundo plano (design D10).
+    onSuccess: () => {
+      void invalidarChaves(cliente, ['campos']);
+    },
   });
 }

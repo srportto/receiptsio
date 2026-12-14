@@ -24,10 +24,11 @@ import br.com.srportto.gestaocomprovantescommand.domain.port.out.TemplatesVariav
 import br.com.srportto.gestaocomprovantescommand.domain.port.out.Transacao;
 
 /**
- * Clona uma versão numa nova versão em RASCUNHO (design D4), numa transação só: idempotência (chave escopada pela rota
- * com o path), lock do idModelo, origem (404), próxima versão (422 se esgotadas), templates novos com as associações
- * copiadas em lote, modelo criado e resposta gravada. A origem não muda; os campos não são copiados (são referenciados).
- * Uma origem sem um dos templates gera um clone sem aquele template.
+ * Clona uma versão numa nova versão em RASCUNHO (design D2 e D4), numa transação só: idempotência (chave escopada pela
+ * rota com o path), lock do idModelo, origem (404), próxima versão (422 se esgotadas), templates informados conferidos
+ * (422), templates ausentes copiados da origem em lote, modelo criado e resposta gravada. A origem não muda; os campos
+ * não são copiados (são referenciados). Uma origem sem um dos templates gera um clone sem aquele template, salvo se o
+ * corpo informar um.
  */
 public class ClonarModeloService implements ClonarModeloUseCase {
 
@@ -54,7 +55,8 @@ public class ClonarModeloService implements ClonarModeloUseCase {
         // a rota leva o path: a mesma chave em outra origem é outra operação (o formato do path já foi validado acima)
         String rota = "POST /modelos/" + comando.idModelo() + "/versoes/" + comando.versao() + "/clones";
         var chave = validacao.valor("Idempotency-Key", () -> new ChaveIdempotencia(rota, comando.idempotencyKey()));
-        var clonagem = ClonagemModelo.de(validacao, comando.descricao());
+        var clonagem = ClonagemModelo.de(validacao, comando.descricao(), comando.idTemplateEstrutural(),
+                comando.idTemplateVariavel());
         validacao.confirmar();
         return idempotencia.executar(chave, clonagem, () -> clonar(origem, clonagem));
     }
@@ -65,9 +67,14 @@ public class ClonarModeloService implements ClonarModeloUseCase {
         Modelo base = modelos.buscar(origem).orElseThrow(
                 () -> new RecursoNaoEncontradoException("Modelo " + origem + " não encontrado"));
         Versao nova = Versao.proxima(maiorAtual);
+        // os templates informados são conferidos antes de qualquer cópia: nada é criado se algum não existe
+        Referencias.conferirTemplates(estruturais, variaveis, clonagem.idTemplateEstrutural(),
+                clonagem.idTemplateVariavel());
 
-        IdTemplate estrutural = copiarEstrutural(base.idTemplateEstrutural(), nova);
-        IdTemplate variavel = copiarVariavel(base.idTemplateVariavel(), nova);
+        IdTemplate estrutural = clonagem.idTemplateEstrutural() != null ? clonagem.idTemplateEstrutural()
+                : copiarEstrutural(base.idTemplateEstrutural(), nova);
+        IdTemplate variavel = clonagem.idTemplateVariavel() != null ? clonagem.idTemplateVariavel()
+                : copiarVariavel(base.idTemplateVariavel(), nova);
         Descricao descricao = clonagem.descricao() != null ? clonagem.descricao() : base.descricao();
         Modelo criado = modelos.criar(new ChaveModelo(origem.idModelo(), nova),
                 new NovoModelo(origem.idModelo(), descricao, estrutural, variavel));

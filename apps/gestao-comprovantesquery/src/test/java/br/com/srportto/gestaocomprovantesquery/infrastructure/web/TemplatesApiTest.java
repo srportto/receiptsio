@@ -234,6 +234,74 @@ class TemplatesApiTest {
         assertEquals(List.of("idTemplate"), parametrosComErro(variavel.json()));
     }
 
+    // ------------------------------------------------- uso e indexador 1 na listagem
+
+    /** Item da listagem cujo nome é exatamente o dado; o filtro de nome traz também os que o contêm. */
+    private static JsonNode itemPorNome(JsonNode pagina, String nome) {
+        for (JsonNode item : pagina.get("items")) {
+            if (nome.equals(item.get("nome").asString())) {
+                return item;
+            }
+        }
+        throw new AssertionError("template ausente da listagem: " + nome + " em " + pagina);
+    }
+
+    @Test
+    @DisplayName("Uso do template: dois modelos referenciam o estrutural, então quantidadeModelosQueUsam = 2")
+    void usoDoTemplate() throws SQLException {
+        String estrutural = consultar("INSERT INTO catalogo.template_estrutural (nome_template) "
+                + "VALUES ('ZZUSOAPI Estrutural') RETURNING id_template_estrutural");
+        String variavel = consultar("INSERT INTO catalogo.template_variavel (nome_template) "
+                + "VALUES ('ZZUSOAPI Variavel') RETURNING id_template_variavel");
+        try {
+            for (String idModelo : List.of("ZZUSOA", "ZZUSOB")) {
+                executar("INSERT INTO catalogo.modelo (id_modelo, versao, descricao, situacao, id_template_estrutural,"
+                        + " id_template_variavel) VALUES ('" + idModelo + "', 1, 'Modelo de teste', 'RASCUNHO', '"
+                        + estrutural + "', '" + variavel + "')");
+            }
+            var corpo = api.get("/templates-estruturais?nome=ZZUSOAPI").status(200)
+                    .cumpreContrato("PaginaTemplates").json();
+            assertEquals(2, itemPorNome(corpo, "ZZUSOAPI Estrutural").get("quantidadeModelosQueUsam").asInt());
+        } finally {
+            executar("DELETE FROM catalogo.modelo WHERE id_modelo IN ('ZZUSOA', 'ZZUSOB')");
+            executar("DELETE FROM catalogo.template_estrutural WHERE id_template_estrutural = '" + estrutural + "'");
+            executar("DELETE FROM catalogo.template_variavel WHERE id_template_variavel = '" + variavel + "'");
+        }
+    }
+
+    @Test
+    @DisplayName("Template sem uso: nenhum modelo o referencia, então quantidadeModelosQueUsam = 0")
+    void templateSemUso() throws SQLException {
+        String id = consultar("INSERT INTO catalogo.template_estrutural (nome_template) "
+                + "VALUES ('ZZSEMUSOAPI Estrutural') RETURNING id_template_estrutural");
+        try {
+            var corpo = api.get("/templates-estruturais?nome=ZZSEMUSOAPI").status(200)
+                    .cumpreContrato("PaginaTemplates").json();
+            assertEquals(0, itemPorNome(corpo, "ZZSEMUSOAPI Estrutural").get("quantidadeModelosQueUsam").asInt());
+        } finally {
+            executar("DELETE FROM catalogo.template_estrutural WHERE id_template_estrutural = '" + id + "'");
+        }
+    }
+
+    @Test
+    @DisplayName("Indexador 1 no seed: PIX v3 (rascunho) traz true e Boleto v2 (rascunho) traz false")
+    void indexador1NoSeed() {
+        var corpo = api.get("/templates-estruturais?situacao=RASCUNHO").status(200)
+                .cumpreContrato("PaginaTemplates").json();
+        assertEquals(true, itemPorNome(corpo, "Estrutura PIX v3 (rascunho)").get("possuiIndexador1").asBoolean());
+        assertEquals(false, itemPorNome(corpo, "Estrutura Boleto v2 (rascunho)").get("possuiIndexador1").asBoolean());
+    }
+
+    @Test
+    @DisplayName("Indexador em template variável: possuiIndexador1 nulo em todos os itens")
+    void indexadorEmTemplateVariavelEhNulo() {
+        var corpo = api.get("/templates-variaveis").status(200).cumpreContrato("PaginaTemplates").json();
+        assertTrue(!corpo.get("items").isEmpty());
+        for (JsonNode item : corpo.get("items")) {
+            assertTrue(item.get("possuiIndexador1").isNull(), item.get("nome").asString());
+        }
+    }
+
     // ------------------------------------------------------- somente leitura
 
     @Test

@@ -19,12 +19,14 @@ script:post-response {
 }
 
 tests {
-  test("200 só com rascunhos, com quantidadeCampos", function () {
+  test("200 só com rascunhos, com quantidadeCampos, uso e indexador 1", function () {
     expect(res.status).to.equal(200);
     expect(res.body.items).to.be.an("array").that.is.not.empty;
     res.body.items.forEach(i => {
       expect(i.situacao).to.equal("RASCUNHO");
       expect(i.quantidadeCampos).to.be.a("number");
+      expect(i.quantidadeModelosQueUsam).to.be.a("number");
+      expect(i.possuiIndexador1).to.be.a("boolean");
     });
   });
 }

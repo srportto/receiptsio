@@ -92,12 +92,13 @@ export function DetalheModelo() {
   const [dialogo, definirDialogo] = useState<'clonar' | 'publicar' | null>(null);
   const [erroPublicacao, definirErroPublicacao] = useState<ErroDeApi | undefined>(undefined);
 
-  if (consulta.isPending) {
+  // Sem dados, o erro troca a tela. Com dados (releitura que falhou), o conteúdo continua montado e o erro vai acima,
+  // na mesma posição da árvore, para não desmontar o diálogo de clone ou de publicação que estiver aberto.
+  if (consulta.data === undefined) {
+    if (consulta.isError) {
+      return <EstadoErro erro={consulta.error} voltarPara="/modelos" aoTentarNovamente={() => void consulta.refetch()} />;
+    }
     return <Loader aria-label="Carregando modelo" />;
-  }
-
-  if (consulta.isError) {
-    return <EstadoErro erro={consulta.error} voltarPara="/modelos" aoTentarNovamente={() => void consulta.refetch()} />;
   }
 
   const modelo = consulta.data;
@@ -106,6 +107,7 @@ export function DetalheModelo() {
 
   return (
     <Stack>
+      {consulta.isError && <EstadoErro erro={consulta.error} aoTentarNovamente={() => void consulta.refetch()} />}
       <Group justify="space-between" align="flex-start">
         <Stack gap={4}>
           <Group gap="sm">
@@ -156,12 +158,7 @@ export function DetalheModelo() {
       )}
 
       {dialogo === 'clonar' && (
-        <DialogoClonar
-          idModelo={idModelo}
-          versao={numeroVersao}
-          descricaoOrigem={modelo.descricao}
-          aoFechar={() => definirDialogo(null)}
-        />
+        <DialogoClonar idModelo={idModelo} versao={numeroVersao} aoFechar={() => definirDialogo(null)} />
       )}
       {dialogo === 'publicar' && (
         <DialogoPublicar

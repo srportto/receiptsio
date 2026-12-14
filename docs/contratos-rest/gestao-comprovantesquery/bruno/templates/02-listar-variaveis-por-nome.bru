@@ -25,6 +25,8 @@ tests {
     res.body.items.forEach(i => {
       expect(i.nome.toLowerCase()).to.contain("pix");
       expect(i.quantidadeCampos).to.be.a("number");
+      expect(i.quantidadeModelosQueUsam).to.be.a("number");
+      expect(i.possuiIndexador1).to.be.null;
     });
   });
 }

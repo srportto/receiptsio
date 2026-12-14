@@ -20,7 +20,7 @@ import java.util.stream.Collectors;
  */
 public record TemplateVariavel(IdTemplate idTemplate, Nome nome, Descricao descricao, SituacaoTemplate situacao,
         long versaoControle, OffsetDateTime dataHoraCriacao, OffsetDateTime dataHoraAtualizacao,
-        List<AssociacaoVariavel> campos) {
+        List<AssociacaoVariavel> campos) implements Template {
 
     public TemplateVariavel {
         Objects.requireNonNull(idTemplate, "idTemplate");

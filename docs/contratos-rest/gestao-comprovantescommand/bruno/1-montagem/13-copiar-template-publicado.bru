@@ -1,0 +1,44 @@
+meta {
+  name: Copiar template publicado para rascunho - idTemplateOrigem (201)
+  type: http
+  seq: 13
+}
+
+post {
+  url: {{baseUrl}}/templates-estruturais
+  body: json
+  auth: none
+}
+
+headers {
+  Idempotency-Key: copia-tpl-{{sufixo}}
+}
+
+body:json {
+  {
+    "nome": "Estrutura TED cópia {{sufixo}}",
+    "idTemplateOrigem": "{{idTemplatePublicado}}"
+  }
+}
+
+script:post-response {
+  bru.setVar("idTemplateCopia", res.body.idTemplate);
+  bru.setVar("etagTemplateCopia", res.headers["etag"]);
+}
+
+tests {
+  test("201 em RASCUNHO, sem descrição herdada, com as mesmas associações da origem", function () {
+    expect(res.status).to.equal(201);
+    expect(res.body.situacao).to.equal("RASCUNHO");
+    expect(res.body.nome).to.equal("Estrutura TED cópia " + bru.getVar("sufixo"));
+    expect(res.body.descricao).to.equal(null);
+    expect(res.headers["location"]).to.equal("/templates-estruturais/" + res.body.idTemplate);
+    expect(res.headers["etag"]).to.match(/^"[0-9]+"$/);
+    expect(JSON.stringify(res.body.campos.map(c => [c.idCampo, c.ordem, c.aceitaNuloVazio, c.posicaoIndexador, c.descricaoCampoTemplate]))).to.equal(bru.getVar("camposOrigemCopia"));
+  });
+}
+
+docs {
+  Copia o estrutural publicado de COMPTED v1 (origem `idTemplateOrigem`). O nome é o da pessoa; a descrição da origem não
+  é herdada (fica nula). Os campos (idCampo, ordem, aceitaNuloVazio, posicaoIndexador, descricaoCampoTemplate) são os da origem.
+}

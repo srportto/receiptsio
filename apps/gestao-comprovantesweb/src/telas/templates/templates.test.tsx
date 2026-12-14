@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { servidor } from '../../teste/setup.ts';
@@ -25,6 +25,21 @@ describe('lista e detalhe de templates (3.3)', () => {
 
     expect(await screen.findByText('não usado por nenhum modelo')).toBeInTheDocument();
     expect(screen.getByRole('table', { name: 'Campos do template Variáveis DOC v1' })).toBeInTheDocument();
+  });
+
+  // Tarefa 5.5: coluna "Uso" com "1 modelo" ou "sem uso".
+  it('uso na lista de templates: 1 modelo para o template usado e "sem uso" para o que nenhum modelo usa', async () => {
+    const usuario = userEvent.setup();
+    renderizarRota('/templates');
+
+    const linhaPix = (await screen.findByRole('link', { name: 'Estrutura PIX v2' })).closest('tr');
+    expect(linhaPix).not.toBeNull();
+    expect(within(linhaPix as HTMLElement).getByText('1 modelo')).toBeInTheDocument();
+
+    await usuario.click(screen.getByText('Variáveis'));
+    const linhaDoc = (await screen.findByRole('link', { name: 'Variáveis DOC v1' })).closest('tr');
+    expect(linhaDoc).not.toBeNull();
+    expect(within(linhaDoc as HTMLElement).getByText('sem uso')).toBeInTheDocument();
   });
 
   it('template estrutural em uso lista os modelos que o usam, com link para o detalhe', async () => {

@@ -163,24 +163,24 @@ export const camposResumo: Q['CampoResumo'][] = [
 
 export const templatesEstruturais: Q['TemplateResumo'][] = [
   // contrato
-  { idTemplate: '0190a1b2-0000-7000-8000-000000000011', nome: 'Estrutura Boleto v2 (rascunho)', descricao: 'Rascunho sem indexador 1: ainda não pode ser publicado', situacao: 'RASCUNHO', quantidadeCampos: 4, dataHoraAtualizacao: '2026-11-22T15:00:00-03:00' },
+  { idTemplate: '0190a1b2-0000-7000-8000-000000000011', nome: 'Estrutura Boleto v2 (rascunho)', descricao: 'Rascunho sem indexador 1: ainda não pode ser publicado', situacao: 'RASCUNHO', quantidadeCampos: 4, quantidadeModelosQueUsam: 1, possuiIndexador1: false, dataHoraAtualizacao: '2026-11-22T15:00:00-03:00' },
   // contrato
-  { idTemplate: '0190a1b2-0000-7000-8000-000000000012', nome: 'Estrutura PIX v3 (rascunho)', descricao: 'Rascunho da próxima versão do PIX', situacao: 'RASCUNHO', quantidadeCampos: 4, dataHoraAtualizacao: '2026-11-22T15:00:00-03:00' },
+  { idTemplate: '0190a1b2-0000-7000-8000-000000000012', nome: 'Estrutura PIX v3 (rascunho)', descricao: 'Rascunho da próxima versão do PIX', situacao: 'RASCUNHO', quantidadeCampos: 4, quantidadeModelosQueUsam: 1, possuiIndexador1: true, dataHoraAtualizacao: '2026-11-22T15:00:00-03:00' },
   // contrato (publicado, usado por COMPPIX v2)
-  { idTemplate: '0190a1b2-0000-7000-8000-000000000031', nome: 'Estrutura PIX v2', descricao: 'Campos obrigatórios do comprovante PIX (versão vigente)', situacao: 'PUBLICADO', quantidadeCampos: 2, dataHoraAtualizacao: '2026-11-22T15:00:00-03:00' },
+  { idTemplate: '0190a1b2-0000-7000-8000-000000000031', nome: 'Estrutura PIX v2', descricao: 'Campos obrigatórios do comprovante PIX (versão vigente)', situacao: 'PUBLICADO', quantidadeCampos: 2, quantidadeModelosQueUsam: 1, possuiIndexador1: true, dataHoraAtualizacao: '2026-11-22T15:00:00-03:00' },
   // fixture (publicado, usado por COMPTED v1)
-  { idTemplate: '0190a1b2-0000-7000-8000-000000000051', nome: 'Estrutura TED v1', descricao: null, situacao: 'PUBLICADO', quantidadeCampos: 5, dataHoraAtualizacao: '2026-11-20T12:00:00-03:00' },
+  { idTemplate: '0190a1b2-0000-7000-8000-000000000051', nome: 'Estrutura TED v1', descricao: null, situacao: 'PUBLICADO', quantidadeCampos: 5, quantidadeModelosQueUsam: 1, possuiIndexador1: true, dataHoraAtualizacao: '2026-11-20T12:00:00-03:00' },
 ];
 
 export const templatesVariaveis: Q['TemplateResumo'][] = [
   // contrato
-  { idTemplate: '0190a1b2-0000-7000-8000-000000000021', nome: 'Variáveis PIX v1', descricao: 'Campos opcionais do comprovante PIX (primeira versão)', situacao: 'PUBLICADO', quantidadeCampos: 3, dataHoraAtualizacao: '2026-11-22T15:00:00-03:00' },
+  { idTemplate: '0190a1b2-0000-7000-8000-000000000021', nome: 'Variáveis PIX v1', descricao: 'Campos opcionais do comprovante PIX (primeira versão)', situacao: 'PUBLICADO', quantidadeCampos: 3, quantidadeModelosQueUsam: 1, possuiIndexador1: null, dataHoraAtualizacao: '2026-11-22T15:00:00-03:00' },
   // contrato
-  { idTemplate: '0190a1b2-0000-7000-8000-000000000022', nome: 'Variáveis PIX v2', descricao: 'Campos opcionais do comprovante PIX (versão vigente)', situacao: 'PUBLICADO', quantidadeCampos: 5, dataHoraAtualizacao: '2026-11-22T15:00:00-03:00' },
+  { idTemplate: '0190a1b2-0000-7000-8000-000000000022', nome: 'Variáveis PIX v2', descricao: 'Campos opcionais do comprovante PIX (versão vigente)', situacao: 'PUBLICADO', quantidadeCampos: 5, quantidadeModelosQueUsam: 1, possuiIndexador1: null, dataHoraAtualizacao: '2026-11-22T15:00:00-03:00' },
   // contrato (órfão)
-  { idTemplate: '0190a1b2-0000-7000-8000-000000000041', nome: 'Variáveis DOC v1', descricao: null, situacao: 'RASCUNHO', quantidadeCampos: 1, dataHoraAtualizacao: '2026-11-28T10:00:00-03:00' },
+  { idTemplate: '0190a1b2-0000-7000-8000-000000000041', nome: 'Variáveis DOC v1', descricao: null, situacao: 'RASCUNHO', quantidadeCampos: 1, quantidadeModelosQueUsam: 0, possuiIndexador1: null, dataHoraAtualizacao: '2026-11-28T10:00:00-03:00' },
   // fixture (publicado, usado por COMPTED v1)
-  { idTemplate: '0190a1b2-0000-7000-8000-000000000052', nome: 'Variáveis TED v1', descricao: null, situacao: 'PUBLICADO', quantidadeCampos: 2, dataHoraAtualizacao: '2026-11-20T12:00:00-03:00' },
+  { idTemplate: '0190a1b2-0000-7000-8000-000000000052', nome: 'Variáveis TED v1', descricao: null, situacao: 'PUBLICADO', quantidadeCampos: 2, quantidadeModelosQueUsam: 1, possuiIndexador1: null, dataHoraAtualizacao: '2026-11-20T12:00:00-03:00' },
 ];
 
 // Detalhes de template estrutural e variável, por `tipo/idTemplate`.
@@ -198,6 +198,21 @@ export const detalhesTemplateEstrutural: Record<string, Q['TemplateEstruturalDet
       { idCampo: 13, nomeCampo: 'chave_pix_recebedor', tipoDado: 'TEXTO', ordem: 2, aceitaNuloVazio: false, posicaoIndexador: 2, descricaoCampoTemplate: null, descricaoBase: 'Chave PIX do recebedor', descricaoEfetiva: 'Chave PIX do recebedor' },
     ],
     modelosQueUsam: [{ idModelo: 'COMPPIX', versao: 2, situacao: 'ATIVO' }],
+    modelosQueUsamTruncado: false,
+  },
+  // fixture (tarefa 4.4): rascunho usado pelo COMPPIX v3, que o seletor avisa antes de reaproveitar
+  '0190a1b2-0000-7000-8000-000000000012': {
+    idTemplate: '0190a1b2-0000-7000-8000-000000000012',
+    nome: 'Estrutura PIX v3 (rascunho)',
+    descricao: 'Rascunho da próxima versão do PIX',
+    situacao: 'RASCUNHO',
+    dataHoraCriacao: '2026-11-22T15:00:00-03:00',
+    dataHoraAtualizacao: '2026-11-22T15:00:00-03:00',
+    campos: [
+      { idCampo: 1, nomeCampo: 'id_transacao', tipoDado: 'UUID', ordem: 1, aceitaNuloVazio: false, posicaoIndexador: 1, descricaoCampoTemplate: null, descricaoBase: 'Identificador único da transação', descricaoEfetiva: 'Identificador único da transação' },
+      { idCampo: 13, nomeCampo: 'chave_pix_recebedor', tipoDado: 'TEXTO', ordem: 2, aceitaNuloVazio: false, posicaoIndexador: 2, descricaoCampoTemplate: null, descricaoBase: 'Chave PIX do recebedor', descricaoEfetiva: 'Chave PIX do recebedor' },
+    ],
+    modelosQueUsam: [{ idModelo: 'COMPPIX', versao: 3, situacao: 'RASCUNHO' }],
     modelosQueUsamTruncado: false,
   },
   // fixture: usado por COMPTED v1

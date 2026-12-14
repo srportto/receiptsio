@@ -11,6 +11,7 @@ import br.com.srportto.gestaocomprovantescommand.domain.model.idempotencia.Reser
 import br.com.srportto.gestaocomprovantescommand.domain.model.idempotencia.RespostaCriacao;
 import br.com.srportto.gestaocomprovantescommand.domain.model.template.TemplateEstrutural;
 import br.com.srportto.gestaocomprovantescommand.domain.port.in.CriarTemplateUseCase;
+import br.com.srportto.gestaocomprovantescommand.domain.port.out.Campos;
 import br.com.srportto.gestaocomprovantescommand.domain.port.out.TemplatesEstruturais;
 import br.com.srportto.gestaocomprovantescommand.domain.port.out.Transacao;
 import java.time.Duration;
@@ -35,6 +36,8 @@ class ChavesIdempotenciaJdbcTest extends IntegracaoPersistencia {
     ExpurgoChavesIdempotencia expurgo;
     @Autowired
     TemplatesEstruturais estruturais;
+    @Autowired
+    Campos campos;
     @Autowired
     Transacao transacao;
 
@@ -76,9 +79,10 @@ class ChavesIdempotenciaJdbcTest extends IntegracaoPersistencia {
         var dentroDaCriacao = new CountDownLatch(1);
         var liberar = new CountDownLatch(1);
         CriarTemplateUseCase criar = new CriarTemplateService<TemplateEstrutural>(CriarTemplateService.ROTA_ESTRUTURAL,
-                transacao, chaves, estruturais::criar, template -> {
+                transacao, chaves, estruturais, campos, detalhe -> {
                     dentroDaCriacao.countDown();
                     aguardar(liberar);
+                    var template = detalhe.template();
                     return new RespostaCriacao(201, "/templates-estruturais/" + template.idTemplate(), "\"0\"",
                             "{\"idTemplate\":\"" + template.idTemplate() + "\"}");
                 });

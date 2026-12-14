@@ -54,11 +54,12 @@ function pausa(ms: number) {
 // Renderiza o portal com um cache já preenchido (para simular um ETag guardado antes).
 function renderizarComCliente(caminho: string, cliente: QueryClient) {
   const roteador = createMemoryRouter(rotas, { initialEntries: [caminho] });
-  return render(
+  const resultado = render(
     <Providers cliente={cliente}>
       <RouterProvider router={roteador} />
     </Providers>,
   );
+  return { roteador, ...resultado };
 }
 
 beforeEach(() => {
@@ -139,6 +140,178 @@ describe('clonar modelo (4.4)', () => {
     await waitFor(() => expect(roteador.state.location.pathname).toBe('/modelos/COMPPIX/versoes/4/editar'));
     expect(clones).toHaveLength(1);
     expect(clones[0]?.chave).toBeTruthy();
+  });
+});
+
+// Tarefa 5.3: clone com escolha de template em dois seletores (regiões "Template estrutural" e "Template variável").
+describe('clonar modelo com escolha de template (5.3)', () => {
+  const ID_PIX_V2_ESTRUTURAL = '0190a1b2-0000-7000-8000-000000000031';
+  const ID_PIX_V2_VARIAVEL = '0190a1b2-0000-7000-8000-000000000022';
+  const ID_TED_VARIAVEL = '0190a1b2-0000-7000-8000-000000000052';
+
+  // Origem COMPPIX v2 com os dois templates (o padrão do clone é copiar cada um).
+  const origemComTemplates = {
+    idModelo: 'COMPPIX',
+    versao: 2,
+    descricao: 'Comprovante de PIX',
+    situacao: 'ATIVO',
+    dataHoraCriacao: '2026-11-22T15:00:00-03:00',
+    dataHoraAtualizacao: '2026-11-22T15:00:00-03:00',
+    templateEstrutural: { idTemplate: ID_PIX_V2_ESTRUTURAL, nome: 'Estrutura PIX v2', situacao: 'PUBLICADO', campos: [] },
+    templateVariavel: { idTemplate: ID_PIX_V2_VARIAVEL, nome: 'Variáveis PIX v2', situacao: 'PUBLICADO', campos: [] },
+  };
+
+  function respostaClonado() {
+    return HttpResponse.json(modeloCommand(4, 'RASCUNHO', 'Comprovante de PIX'), {
+      status: 201,
+      headers: { Location: '/modelos/COMPPIX/versoes/4', ETag: '"2"' },
+    });
+  }
+
+  // Origem com templates e POST do clone que grava cada corpo recebido; a resposta é escolhida pelo teste.
+  function instalarCloneComTemplates(corpos: unknown[], resposta: () => Response) {
+    servidor.use(
+      http.get(`${QUERY}/modelos/COMPPIX/versoes/2`, () => HttpResponse.json(origemComTemplates)),
+      http.post(`${COMMAND}/modelos/COMPPIX/versoes/2/clones`, async ({ request }) => {
+        corpos.push(await request.json());
+        return resposta();
+      }),
+      http.get(`${COMMAND}/modelos/COMPPIX/versoes/4`, () =>
+        HttpResponse.json(modeloCommand(4, 'RASCUNHO', 'Comprovante de PIX'), { headers: { ETag: '"2"' } }),
+      ),
+      http.get(`${QUERY}/modelos/COMPPIX/versoes/4`, () =>
+        HttpResponse.json(detalheQuery('COMPPIX', 4, 'Comprovante de PIX', 'RASCUNHO')),
+      ),
+    );
+  }
+
+  // Abre o diálogo de clone a partir da tela de detalhe da v2 e devolve o diálogo e as duas regiões.
+  async function abrirClone(usuario: ReturnType<typeof userEvent.setup>) {
+    await usuario.click(await screen.findByRole('button', { name: 'Clonar' }));
+    const dialogo = await screen.findByRole('dialog', { name: 'Clonar modelo' });
+    return {
+      dialogo,
+      estrutural: within(dialogo).getByRole('region', { name: 'Template estrutural' }),
+      variavel: within(dialogo).getByRole('region', { name: 'Template variável' }),
+    };
+  }
+
+  it('padrão "copiar da origem": o corpo vai sem ids de template, e cada seletor mostra o que será copiado', async () => {
+    const usuario = userEvent.setup();
+    const corpos: unknown[] = [];
+    instalarCloneComTemplates(corpos, respostaClonado);
+    const { roteador } = renderizarRota('/modelos/COMPPIX/versoes/2');
+
+    const { dialogo, estrutural, variavel } = await abrirClone(usuario);
+    expect(await within(estrutural).findByText('Copiar da origem: Estrutura PIX v2')).toBeInTheDocument();
+    expect(within(variavel).getByText('Copiar da origem: Variáveis PIX v2')).toBeInTheDocument();
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Criar clone' }));
+
+    await waitFor(() => expect(roteador.state.location.pathname).toBe('/modelos/COMPPIX/versoes/4/editar'));
+    expect(corpos).toEqual([{ descricao: 'Comprovante de PIX' }]);
+  });
+
+  it('clonar trocando um template: o corpo leva só idTemplateVariavel, e o estrutural segue em copiar da origem', async () => {
+    const usuario = userEvent.setup();
+    const corpos: unknown[] = [];
+    instalarCloneComTemplates(corpos, respostaClonado);
+    const { roteador } = renderizarRota('/modelos/COMPPIX/versoes/2');
+
+    const { dialogo, estrutural, variavel } = await abrirClone(usuario);
+    await usuario.click(await within(variavel).findByRole('button', { name: 'Usar Variáveis TED v1' }));
+    expect(within(variavel).getByText(/somente leitura/i)).toBeInTheDocument();
+    expect(within(estrutural).getByText('Copiar da origem: Estrutura PIX v2')).toBeInTheDocument();
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Criar clone' }));
+
+    await waitFor(() => expect(roteador.state.location.pathname).toBe('/modelos/COMPPIX/versoes/4/editar'));
+    expect(corpos).toEqual([{ descricao: 'Comprovante de PIX', idTemplateVariavel: ID_TED_VARIAVEL }]);
+  });
+
+  it('cancelar a criação de template dentro do clone: Esc fecha só o de template, e Cancelar também mantém o clone com a descrição e a outra escolha', async () => {
+    const usuario = userEvent.setup();
+    const corpos: unknown[] = [];
+    instalarCloneComTemplates(corpos, respostaClonado);
+    renderizarRota('/modelos/COMPPIX/versoes/2');
+
+    const { estrutural, variavel } = await abrirClone(usuario);
+    await usuario.click(await within(estrutural).findByRole('button', { name: 'Usar Estrutura PIX v2' }));
+    expect(within(estrutural).getByText(/somente leitura/i)).toBeInTheDocument();
+
+    // Esc no modal interno: fecha só a criação; o diálogo de clone (closeOnEscape desligado) continua.
+    await usuario.click(within(variavel).getByRole('button', { name: 'Criar novo' }));
+    expect(await screen.findByRole('dialog', { name: 'Criar template variável' })).toBeInTheDocument();
+    await usuario.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Criar template variável' })).not.toBeInTheDocument());
+    const dialogo = screen.getByRole('dialog', { name: 'Clonar modelo' });
+    expect(within(dialogo).getByLabelText(/Descrição da nova versão/)).toHaveValue('Comprovante de PIX');
+    expect(within(estrutural).getByText(/somente leitura/i)).toBeInTheDocument();
+
+    // Cancelar na criação: volta ao clone com as mesmas escolhas.
+    await usuario.click(within(variavel).getByRole('button', { name: 'Criar novo' }));
+    const criacao = await screen.findByRole('dialog', { name: 'Criar template variável' });
+    await usuario.click(within(criacao).getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Criar template variável' })).not.toBeInTheDocument());
+    expect(within(screen.getByRole('dialog', { name: 'Clonar modelo' })).getByLabelText(/Descrição da nova versão/)).toHaveValue(
+      'Comprovante de PIX',
+    );
+    expect(within(estrutural).getByText(/somente leitura/i)).toBeInTheDocument();
+    expect(corpos).toEqual([]);
+  });
+
+  it('422 com idTemplateVariavel aparece no seletor do variável, sem abrir a versão; trocar a escolha tira o erro', async () => {
+    const usuario = userEvent.setup();
+    const corpos: unknown[] = [];
+    instalarCloneComTemplates(corpos, () =>
+      HttpResponse.json(
+        {
+          type: 'about:blank',
+          title: 'Dados inválidos',
+          status: 422,
+          errors: [{ parametro: 'idTemplateVariavel', mensagem: 'o template variável informado não existe' }],
+        },
+        { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+      ),
+    );
+    const { roteador } = renderizarRota('/modelos/COMPPIX/versoes/2');
+
+    const { dialogo, variavel } = await abrirClone(usuario);
+    await usuario.click(await within(variavel).findByRole('button', { name: 'Usar Variáveis TED v1' }));
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Criar clone' }));
+
+    expect(await within(variavel).findByRole('alert')).toHaveTextContent('o template variável informado não existe');
+    expect(roteador.state.location.pathname).toBe('/modelos/COMPPIX/versoes/2');
+    expect(screen.getByRole('dialog', { name: 'Clonar modelo' })).toBeInTheDocument();
+
+    await usuario.click(within(variavel).getByRole('button', { name: 'Usar Variáveis DOC v1' }));
+    await waitFor(() => expect(within(variavel).queryByRole('alert')).not.toBeInTheDocument());
+  });
+
+  it('releitura da origem que falha com dados em cache: o formulário segue com a descrição e a escolha, e o clone envia o corpo certo', async () => {
+    const usuario = userEvent.setup();
+    const corpos: unknown[] = [];
+    const cliente = criarQueryClient();
+    instalarCloneComTemplates(corpos, respostaClonado);
+    const { roteador } = renderizarComCliente('/modelos/COMPPIX/versoes/2', cliente);
+
+    const { dialogo, variavel } = await abrirClone(usuario);
+    const campo = within(dialogo).getByLabelText(/Descrição da nova versão/);
+    await usuario.clear(campo);
+    await usuario.type(campo, 'Clone com ajuste');
+    await usuario.click(await within(variavel).findByRole('button', { name: 'Usar Variáveis TED v1' }));
+
+    // A query passa a responder 503; a releitura (invalidação) esgota a nova tentativa e falha.
+    servidor.use(http.get(`${QUERY}/modelos/COMPPIX/versoes/2`, () => problema(503, 'Serviço indisponível')));
+    await cliente.invalidateQueries({ queryKey: ['modelo', 'COMPPIX', 2] });
+    await waitFor(() => expect(cliente.getQueryState(['modelo', 'COMPPIX', 2])?.status).toBe('error'), { timeout: 5000 });
+
+    expect(screen.getByRole('dialog', { name: 'Clonar modelo' })).toBe(dialogo);
+    expect(within(dialogo).getByLabelText(/Descrição da nova versão/)).toHaveValue('Clone com ajuste');
+    expect(within(variavel).getByText(/somente leitura/i)).toBeInTheDocument();
+    expect(within(variavel).queryByRole('alert')).not.toBeInTheDocument();
+
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Criar clone' }));
+    await waitFor(() => expect(roteador.state.location.pathname).toBe('/modelos/COMPPIX/versoes/4/editar'));
+    expect(corpos).toEqual([{ descricao: 'Clone com ajuste', idTemplateVariavel: ID_TED_VARIAVEL }]);
   });
 });
 
@@ -287,5 +460,62 @@ describe('publicar modelo (4.4)', () => {
     await usuario.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Confirmar publicação' }));
 
     expect(await screen.findByText(/já publicado/i)).toBeInTheDocument();
+  });
+});
+
+// Revisão M3: com o clone em andamento o diálogo não fecha (Cancelar desabilitado, X e Esc sem efeito).
+describe('clonar modelo: pendência não fecha o diálogo (revisão)', () => {
+  function instalarCloneLento(resposta: () => Promise<Response> | Response) {
+    servidor.use(
+      http.get(`${QUERY}/modelos/COMPPIX/versoes/2`, () => HttpResponse.json(detalheQuery('COMPPIX', 2, 'Comprovante de PIX', 'ATIVO'))),
+      http.post(`${COMMAND}/modelos/COMPPIX/versoes/2/clones`, () => resposta()),
+      http.get(`${COMMAND}/modelos/COMPPIX/versoes/4`, () =>
+        HttpResponse.json(modeloCommand(4, 'RASCUNHO', 'Comprovante de PIX'), { headers: { ETag: '"2"' } }),
+      ),
+      http.get(`${QUERY}/modelos/COMPPIX/versoes/4`, () =>
+        HttpResponse.json(detalheQuery('COMPPIX', 4, 'Comprovante de PIX', 'RASCUNHO')),
+      ),
+    );
+  }
+
+  it('com o clone em andamento, Esc e X não fecham e Cancelar fica desabilitado; o clone termina e abre a versão nova', async () => {
+    const usuario = userEvent.setup();
+    instalarCloneLento(async () => {
+      await pausa(1200);
+      return HttpResponse.json(modeloCommand(4, 'RASCUNHO', 'Comprovante de PIX'), {
+        status: 201,
+        headers: { Location: '/modelos/COMPPIX/versoes/4', ETag: '"2"' },
+      });
+    });
+    const { roteador } = renderizarRota('/modelos/COMPPIX/versoes/2');
+
+    await usuario.click(await screen.findByRole('button', { name: 'Clonar' }));
+    const dialogo = await screen.findByRole('dialog', { name: 'Clonar modelo' });
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Criar clone' }));
+    await waitFor(() => expect(within(dialogo).getByRole('button', { name: 'Cancelar' })).toBeDisabled());
+
+    await usuario.keyboard('{Escape}');
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Fechar' }));
+    expect(screen.getByRole('dialog', { name: 'Clonar modelo' })).toBeInTheDocument();
+
+    await waitFor(() => expect(roteador.state.location.pathname).toBe('/modelos/COMPPIX/versoes/4/editar'), { timeout: 3000 });
+  });
+
+  it('depois de erro, Cancelar volta a fechar o diálogo sem abrir versão', async () => {
+    const usuario = userEvent.setup();
+    instalarCloneLento(async () => {
+      await pausa(200);
+      return problema(503, 'Serviço indisponível', undefined, { 'Retry-After': '5' });
+    });
+    const { roteador } = renderizarRota('/modelos/COMPPIX/versoes/2');
+
+    await usuario.click(await screen.findByRole('button', { name: 'Clonar' }));
+    const dialogo = await screen.findByRole('dialog', { name: 'Clonar modelo' });
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Criar clone' }));
+    expect(await within(dialogo).findByText('Serviço indisponível')).toBeInTheDocument();
+
+    await usuario.click(within(dialogo).getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Clonar modelo' })).not.toBeInTheDocument());
+    expect(roteador.state.location.pathname).toBe('/modelos/COMPPIX/versoes/2');
   });
 });

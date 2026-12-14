@@ -92,7 +92,8 @@ class ExemplosContratoTest {
 
     private static final String TEMPLATE_RESUMO = "{\"idTemplate\":\"0190a1b2-0000-7000-8000-000000000011\","
             + "\"nome\":\"Estrutura PIX v3 (rascunho)\",\"descricao\":null,\"situacao\":\"%s\","
-            + "\"quantidadeCampos\":4,\"dataHoraAtualizacao\":\"2026-11-22T15:00:00-03:00\"}";
+            + "\"quantidadeCampos\":4,\"quantidadeModelosQueUsam\":1,\"possuiIndexador1\":true,"
+            + "\"dataHoraAtualizacao\":\"2026-11-22T15:00:00-03:00\"}";
 
     @Test
     @DisplayName("TemplateResumo aceita RASCUNHO e PUBLICADO e recusa situação de modelo (ATIVO)")

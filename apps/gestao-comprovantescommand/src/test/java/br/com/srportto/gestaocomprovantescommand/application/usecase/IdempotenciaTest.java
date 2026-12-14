@@ -33,9 +33,9 @@ class IdempotenciaTest {
     void iniciar() {
         portas = new PortasEmMemoria();
         criarEstrutural = new CriarTemplateService<TemplateEstrutural>(CriarTemplateService.ROTA_ESTRUTURAL, portas.transacao,
-                portas.chaves, portas.estruturais::criar, PortasEmMemoria::representar);
+                portas.chaves, portas.estruturais, portas.campos, d -> PortasEmMemoria.representar(d.template()));
         criarVariavel = new CriarTemplateService<TemplateVariavel>(CriarTemplateService.ROTA_VARIAVEL, portas.transacao,
-                portas.chaves, portas.variaveis::criar, PortasEmMemoria::representar);
+                portas.chaves, portas.variaveis, portas.campos, d -> PortasEmMemoria.representar(d.template()));
     }
 
     @Test

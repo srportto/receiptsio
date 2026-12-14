@@ -183,6 +183,8 @@ paths:
         Inclui templates sem modelo (órfãos). Filtros opcionais e combináveis (E lógico). Ordenação fixa:
         `nome` em minúsculas, por ordem de bytes UTF-8 (`COLLATE "C"`): determinística, mas letras acentuadas vêm
         depois de `z`. Depois `idTemplate`.
+        Cada item traz `quantidadeModelosQueUsam` (modelos de qualquer situação que referenciam o template) e
+        `possuiIndexador1` (se há campo na posição de indexador 1). Os dois são calculados só para os itens da página.
       parameters:
         - $ref: '#/components/parameters/SituacaoTemplateFiltro'
         - $ref: '#/components/parameters/NomeFiltro'
@@ -199,8 +201,8 @@ paths:
                   summary: ?situacao=RASCUNHO
                   value:
                     items:
-                      - { idTemplate: 0190a1b2-0000-7000-8000-000000000011, nome: Estrutura Boleto v2 (rascunho), descricao: 'Rascunho sem indexador 1: ainda não pode ser publicado', situacao: RASCUNHO, quantidadeCampos: 4, dataHoraAtualizacao: '2026-11-22T15:00:00-03:00' }
-                      - { idTemplate: 0190a1b2-0000-7000-8000-000000000012, nome: Estrutura PIX v3 (rascunho), descricao: Rascunho da próxima versão do PIX, situacao: RASCUNHO, quantidadeCampos: 4, dataHoraAtualizacao: '2026-11-22T15:00:00-03:00' }
+                      - { idTemplate: 0190a1b2-0000-7000-8000-000000000011, nome: Estrutura Boleto v2 (rascunho), descricao: 'Rascunho sem indexador 1: ainda não pode ser publicado', situacao: RASCUNHO, quantidadeCampos: 4, quantidadeModelosQueUsam: 1, possuiIndexador1: false, dataHoraAtualizacao: '2026-11-22T15:00:00-03:00' }
+                      - { idTemplate: 0190a1b2-0000-7000-8000-000000000012, nome: Estrutura PIX v3 (rascunho), descricao: Rascunho da próxima versão do PIX, situacao: RASCUNHO, quantidadeCampos: 4, quantidadeModelosQueUsam: 1, possuiIndexador1: true, dataHoraAtualizacao: '2026-11-22T15:00:00-03:00' }
                     pagination: { page: 1, size: 20, totalElements: 2, totalPages: 1 }
         '400': { $ref: '#/components/responses/RequisicaoInvalida' }
         '500': { $ref: '#/components/responses/ErroInterno' }
@@ -211,7 +213,9 @@ paths:
       tags: [Templates]
       operationId: listarTemplatesVariaveis
       summary: Lista os templates variáveis (paginada)
-      description: Mesmas regras de `GET /templates-estruturais`.
+      description: |
+        Mesmas regras de `GET /templates-estruturais`. `possuiIndexador1` é sempre nulo, pois templates variáveis
+        não têm indexadores.
       parameters:
         - $ref: '#/components/parameters/SituacaoTemplateFiltro'
         - $ref: '#/components/parameters/NomeFiltro'
@@ -228,8 +232,8 @@ paths:
                   summary: ?nome=pix&size=2
                   value:
                     items:
-                      - { idTemplate: 0190a1b2-0000-7000-8000-000000000021, nome: Variáveis PIX v1, descricao: Campos opcionais do comprovante PIX (primeira versão), situacao: PUBLICADO, quantidadeCampos: 3, dataHoraAtualizacao: '2026-11-22T15:00:00-03:00' }
-                      - { idTemplate: 0190a1b2-0000-7000-8000-000000000022, nome: Variáveis PIX v2, descricao: Campos opcionais do comprovante PIX (versão vigente), situacao: PUBLICADO, quantidadeCampos: 5, dataHoraAtualizacao: '2026-11-22T15:00:00-03:00' }
+                      - { idTemplate: 0190a1b2-0000-7000-8000-000000000021, nome: Variáveis PIX v1, descricao: Campos opcionais do comprovante PIX (primeira versão), situacao: PUBLICADO, quantidadeCampos: 3, quantidadeModelosQueUsam: 1, possuiIndexador1: null, dataHoraAtualizacao: '2026-11-22T15:00:00-03:00' }
+                      - { idTemplate: 0190a1b2-0000-7000-8000-000000000022, nome: Variáveis PIX v2, descricao: Campos opcionais do comprovante PIX (versão vigente), situacao: PUBLICADO, quantidadeCampos: 5, quantidadeModelosQueUsam: 1, possuiIndexador1: null, dataHoraAtualizacao: '2026-11-22T15:00:00-03:00' }
                     pagination: { page: 1, size: 2, totalElements: 3, totalPages: 2 }
         '400': { $ref: '#/components/responses/RequisicaoInvalida' }
         '500': { $ref: '#/components/responses/ErroInterno' }
@@ -479,13 +483,15 @@ components:
 
     TemplateResumo:
       type: object
-      required: [idTemplate, nome, descricao, situacao, quantidadeCampos, dataHoraAtualizacao]
+      required: [idTemplate, nome, descricao, situacao, quantidadeCampos, quantidadeModelosQueUsam, possuiIndexador1, dataHoraAtualizacao]
       properties:
         idTemplate: { type: string, format: uuid }
         nome: { type: string }
         descricao: { type: [string, 'null'] }
         situacao: { $ref: '#/components/schemas/SituacaoTemplate' }
         quantidadeCampos: { type: integer, minimum: 0, description: Quantidade de campos associados ao template. }
+        quantidadeModelosQueUsam: { type: integer, minimum: 0, description: 'Modelos de qualquer situação (RASCUNHO, ATIVO ou INATIVO) que referenciam este template, do tipo listado.' }
+        possuiIndexador1: { type: [boolean, 'null'], description: 'Se há campo na posição de indexador 1. Sempre nulo nos templates variáveis, que não têm indexadores.' }
         dataHoraAtualizacao: { type: string, format: date-time }
 
     PaginaTemplates:

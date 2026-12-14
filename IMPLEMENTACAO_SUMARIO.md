@@ -239,6 +239,42 @@ openapi-fetch). Detalhes, comandos e ordem de subida em `apps/gestao-comprovante
   (`src/api/problema.ts` trata 502 e 504 sem Problem Details como `indisponivel`). O passo 5 foi repetido no banco descartável:
   502 com a command parada; após a volta, 201 e replay 201 com a mesma chave, um único `COMPWEB` e um único template.
 
+### 7.3 Associação de templates (change `portal-associar-templates`)
+
+Permite escolher, copiar ou criar o template estrutural e o variável ao criar ou clonar um modelo, e trocá-los no editor.
+
+- **Command:** `POST` de template aceita `idTemplateOrigem` (cópia das associações, em `RASCUNHO`, na mesma transação). O clone de
+  modelo aceita `idTemplateEstrutural` e `idTemplateVariavel` opcionais: ausente copia da origem, informado é referenciado sem cópia,
+  `null` é 400.
+- **Query:** cada item da listagem de templates traz `quantidadeModelosQueUsam` e `possuiIndexador1`.
+- **Portal:** seletor de template em Novo modelo, Clonar e editor do rascunho, com coluna Uso na lista de templates. Descrição das
+  telas em `apps/gestao-comprovantesweb/README.md`.
+- **Banco:** sem migration.
+
+Estado: implementada e revisada; falta arquivar a change. Testes: command 313, query 244 e portal 177, sem falhas nem pulados.
+Auditoria do `java-revisor` e revisão do portal: APROVADO (a do portal na 2ª passada).
+
+**Prova ponta a ponta do portal (2026-12-14):** Chrome headless, com cliques e digitação reais, contra o portal, a query e a command
+de pé e o banco recém-criado: 23 de 23 conferências, sem erro no console. O SQL confirmou que o clone com variável informado cria um
+único template e que a troca A → B → A não altera os campos de B.
+
+**Teste instável conhecido:** `PublicacaoModeloApiTest` (`publicarComLockDoTemplateRetido` e `publicarComLockDeLinhaRetido`) falhou
+duas vezes por receber o 503 cerca de 0,4 s antes dos 1900 ms exigidos. Nesta máquina, o relógio do Docker Desktop salta cerca de 1 s
+para a frente a cada 31 s, o que é a causa provável: o PostgreSQL recalcula o prazo do `lock_timeout` pelo relógio. O 503 e o estado do
+banco estão certos; só o tempo medido varia.
+
+**Prova ponta a ponta da API (2026-12-14):** banco descartável `receiptsio-e2e` (PostgreSQL 18, migrations até a `v1.0.09`, seed),
+command e query de pé. A coleção Bruno da command foi executada por um executor equivalente (o CLI do Bruno não está instalado e não
+pode ser instalado): 36 de 36 requisições com o status esperado e testes verdes, incluindo as novas de cópia de template, clone com
+template informado, clone com template inexistente (422) e com `null` (400). O SQL confirmou: o clone de `COMPPIX` v2 informando
+`Variáveis TED v1` criou um único template novo (o estrutural copiado, com as 9 associações da v2), nenhum template variável e
+referenciou o informado; a cópia de `Estrutura TED v1` criou um estrutural `RASCUNHO` com as 11 associações, e a origem continuou
+`PUBLICADO`, com o mesmo `ETag` e os mesmos campos.
+
+**Divergência encontrada e corrigida:** `descricao: null` no clone respondia 201 (herdava a descrição da origem), mas o
+contrato não aceita `null`. Agora responde 400 apontando `descricao`, sem criar nada. Sem a propriedade, ou sem corpo, o clone
+continua herdando a descrição da origem.
+
 ## 8. Próximos passos (fora de escopo)
 
 1. ~~**Publicação**~~ entregue na change `gestao-comprovantescommand-publicacao-clone` (seção 7.1). Pendente: `ATIVO ↔ INATIVO` (inativar uma versão) não tem rota.

@@ -1,0 +1,33 @@
+meta {
+  name: Clonar com template variável inexistente (422)
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{baseUrl}}/modelos/COMPPIX/versoes/2/clones
+  body: json
+  auth: none
+}
+
+headers {
+  Idempotency-Key: clone-inexistente-{{sufixo}}
+}
+
+body:json {
+  {
+    "idTemplateVariavel": "019ac9a0-0000-7000-8000-0000000000ff"
+  }
+}
+
+tests {
+  test("422 Problem Details apontando idTemplateVariavel", function () {
+    expect(res.status).to.equal(422);
+    expect(res.headers["content-type"]).to.contain("application/problem+json");
+    expect(res.body.errors.map(e => e.parametro)).to.include("idTemplateVariavel");
+  });
+}
+
+docs {
+  O UUID informado não existe. Nada é criado: a conferência do SQL (executor) mostra zero linhas novas em nenhuma tabela de template.
+}

@@ -40,20 +40,31 @@ public class CatalogoTemplatesJdbc implements CatalogoTemplates {
     /** SQL de um tipo de template, montado uma vez a partir das constantes de {@link Tabela}. */
     private record Consultas(String pagina, String total, String cabecalho, String campos, String modelos) {
 
-        static Consultas de(Tabela t, String colunaIndexador) {
+        /** Indexador 1 da linha da página (alias p): existe só no estrutural. */
+        private static final String INDEXADOR_1_ESTRUTURAL = "EXISTS (SELECT 1 FROM catalogo.template_estrutural_campo e"
+                + " WHERE e.id_template_estrutural = p.id_template AND e.posicao_indexador = 1)";
+        private static final String INDEXADOR_1_VARIAVEL = "CAST(NULL AS boolean)";
+
+        static Consultas de(Tabela t, String colunaIndexador, String indexador1) {
             String id = t.coluna();
             String filtro = """
                      WHERE (CAST(:situacao AS text) IS NULL OR t.situacao = :situacao)
                        AND (CAST(:nome AS text) IS NULL OR t.nome_template ILIKE '%' || :nome || '%' ESCAPE '\\')
                     """;
-            // Ordem determinística, independente da collation do servidor: nome em minúsculas pela ordem de bytes.
-            String pagina = "SELECT t." + id + " AS id_template, t.nome_template, t.descricao, t.situacao,"
-                    + " t.data_hora_atualizacao,"
-                    + " (SELECT count(*) FROM " + t.associacao() + " c WHERE c." + id + " = t." + id
-                    + ") AS quantidade_campos"
+            // Paginação primeiro, subconsultas depois: a derivada com LIMIT impede que as contagens rodem para
+            // todas as linhas que casam o filtro. Ordem determinística: nome em minúsculas pela ordem de bytes.
+            String pagina = "SELECT p.id_template, p.nome_template, p.descricao, p.situacao, p.data_hora_atualizacao,"
+                    + " (SELECT count(*) FROM " + t.associacao() + " c WHERE c." + id + " = p.id_template)"
+                    + " AS quantidade_campos,"
+                    + " (SELECT count(*) FROM catalogo.modelo m WHERE m." + id + " = p.id_template)"
+                    + " AS quantidade_modelos_que_usam,"
+                    + " " + indexador1 + " AS possui_indexador_1"
+                    + " FROM (SELECT t." + id + " AS id_template, t.nome_template, t.descricao, t.situacao,"
+                    + " t.data_hora_atualizacao"
                     + " FROM " + t.template() + " t" + filtro
                     + " ORDER BY lower(t.nome_template) COLLATE \"C\", t." + id
-                    + " LIMIT :limite OFFSET :deslocamento";
+                    + " LIMIT :limite OFFSET :deslocamento) p"
+                    + " ORDER BY lower(p.nome_template) COLLATE \"C\", p.id_template";
             String total = "SELECT count(*) FROM " + t.template() + " t" + filtro;
             String cabecalho = "SELECT nome_template, descricao, situacao, data_hora_criacao, data_hora_atualizacao"
                     + " FROM " + t.template() + " WHERE " + id + " = :id";
@@ -69,8 +80,9 @@ public class CatalogoTemplatesJdbc implements CatalogoTemplates {
         }
     }
 
-    private static final Consultas ESTRUTURAL = Consultas.de(Tabela.ESTRUTURAL, "a.posicao_indexador, ");
-    private static final Consultas VARIAVEL = Consultas.de(Tabela.VARIAVEL, "");
+    private static final Consultas ESTRUTURAL = Consultas.de(Tabela.ESTRUTURAL, "a.posicao_indexador, ",
+            Consultas.INDEXADOR_1_ESTRUTURAL);
+    private static final Consultas VARIAVEL = Consultas.de(Tabela.VARIAVEL, "", Consultas.INDEXADOR_1_VARIAVEL);
 
     /** Cabeçalho do template, lido antes dos campos: ausente significa id inexistente ou de outro tipo. */
     private record Cabecalho(String nome, String descricao, SituacaoTemplate situacao, OffsetDateTime criacao,
@@ -104,6 +116,9 @@ public class CatalogoTemplatesJdbc implements CatalogoTemplates {
                             rs.getString("descricao"),
                             SituacaoTemplate.valueOf(rs.getString("situacao")),
                             rs.getInt("quantidade_campos"),
+                            rs.getInt("quantidade_modelos_que_usam"),
+                            // getObject preserva o nulo dos templates variáveis (getBoolean o converteria em false)
+                            rs.getObject("possui_indexador_1", Boolean.class),
                             rs.getObject("data_hora_atualizacao", OffsetDateTime.class)))
                     .list();
 
@@ -147,6 +162,11 @@ public class CatalogoTemplatesJdbc implements CatalogoTemplates {
     /** Consulta de modelos que usam o template (com LIMITE + 1 linhas); exposta ao teste de EXPLAIN. */
     static String sqlModelosQueUsam(TipoTemplate tipo) {
         return consultasDe(tipo).modelos();
+    }
+
+    /** Consulta da página da listagem (com parâmetros nomeados); exposta ao teste de EXPLAIN. */
+    static String sqlListagem(TipoTemplate tipo) {
+        return consultasDe(tipo).pagina();
     }
 
     private static Consultas consultasDe(TipoTemplate tipo) {

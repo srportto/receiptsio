@@ -17,7 +17,8 @@ const ROTULOS: Record<string, string> = {
 
 export function BadgeSituacao({ situacao }: { situacao: string }) {
   return (
-    <Badge color={CORES[situacao] ?? 'gray'} variant="light">
+    // Largura mínima do conteúdo: numa célula estreita o badge não pode encolher e cortar o texto da situação.
+    <Badge color={CORES[situacao] ?? 'gray'} variant="light" miw="max-content">
       {ROTULOS[situacao] ?? situacao}
     </Badge>
   );

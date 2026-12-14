@@ -11,6 +11,7 @@ import br.com.srportto.gestaocomprovantescommand.infrastructure.persistence.Admi
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -343,4 +344,189 @@ class ClonagemModeloApiTest extends ApiTest {
                 .status(400).cumpreContrato("ProblemDetails").parametros());
     }
 
+    @Test
+    @DisplayName("Descrição nula no corpo do clone: 400 apontando descricao, sem herdar a da origem, e nada criado")
+    void descricaoNula() {
+        long modelosAntes = contar("modelo");
+        long estruturaisAntes = contar("template_estrutural");
+        long variaveisAntes = contar("template_variavel");
+        try {
+            assertEquals(List.of("descricao"), api.post(CAMINHO_CLONE_COMPPIX_V2, "{\"descricao\":null}", comChave())
+                    .status(400).cumpreContrato("ProblemDetails").parametros());
+            assertEquals(modelosAntes, contar("modelo"));
+            assertEquals(estruturaisAntes, contar("template_estrutural"));
+            assertEquals(variaveisAntes, contar("template_variavel"));
+        } finally {
+            apagarModelo("COMPPIX", 4);
+        }
+    }
+
+    @Test
+    @DisplayName("Descrição nula com template inexistente: 400 apontando descricao (antes do 422), e nada criado")
+    void descricaoNulaAntesDoTemplateInexistente() {
+        long modelosAntes = contar("modelo");
+        long estruturaisAntes = contar("template_estrutural");
+        long variaveisAntes = contar("template_variavel");
+        assertEquals(List.of("descricao"), api.post(CAMINHO_CLONE_COMPPIX_V2, "{\"descricao\":null,"
+                + "\"idTemplateEstrutural\":\"" + UUID.randomUUID() + "\"}", comChave()).status(400)
+                .cumpreContrato("ProblemDetails").parametros());
+        assertEquals(modelosAntes, contar("modelo"));
+        assertEquals(estruturaisAntes, contar("template_estrutural"));
+        assertEquals(variaveisAntes, contar("template_variavel"));
+    }
+
+    @Test
+    @DisplayName("Descrição ausente no corpo {}: 201 e o modelo novo herda a descrição da origem")
+    void descricaoAusenteHerda() {
+        String descricaoOrigem = Admin.valor("SELECT descricao FROM catalogo.modelo WHERE id_modelo = 'COMPPIX' "
+                + "AND versao = 2").toString();
+        try {
+            var json = api.post(CAMINHO_CLONE_COMPPIX_V2, "{}", comChave()).status(201).cumpreContrato("Modelo").json();
+            assertEquals(descricaoOrigem, json.get("descricao").asString());
+        } finally {
+            apagarModelo("COMPPIX", 4);
+        }
+    }
+
+    // ---------------------------------------------------------------- templates informados no clone (design D2)
+
+    private static long contar(String tabela) {
+        return Admin.numero("SELECT count(*) FROM catalogo." + tabela);
+    }
+
+    /** Apaga o modelo e só as cópias de template que o teste criou: o template referenciado do seed nunca é tocado. */
+    private static void apagarModeloECopias(String idModelo, int versao, String copiaEstrutural, String copiaVariavel) {
+        Admin.executar("DELETE FROM catalogo.modelo WHERE id_modelo = ? AND versao = ?", idModelo, versao);
+        apagarTemplateEstrutural(copiaEstrutural);
+        apagarTemplateVariavel(copiaVariavel);
+    }
+
+    @Test
+    @DisplayName("Clonar usando outro template variável: 201, estrutural copiado, variável referenciado e nada criado de variável")
+    void clonarComVariavelInformado() {
+        String tvInformado = templateVariavelDe("COMPTED", 1);
+        String etagAntes = etagVariavel(tvInformado);
+        long estruturaisAntes = contar("template_estrutural");
+        long variaveisAntes = contar("template_variavel");
+        String copiaEstrutural = null;
+        try {
+            var json = api.post(CAMINHO_CLONE_COMPPIX_V2, "{\"idTemplateVariavel\":\"" + tvInformado + "\"}", comChave())
+                    .status(201).cumpreContrato("Modelo").json();
+            copiaEstrutural = json.get("idTemplateEstrutural").asString();
+            assertEquals(associacoesEstruturais(templateEstruturalDe("COMPPIX", 2)),
+                    associacoesEstruturais(copiaEstrutural));
+            assertEquals(tvInformado, json.get("idTemplateVariavel").asString());
+            assertEquals("PUBLICADO", situacaoVariavel(tvInformado).toString());
+            assertEquals(etagAntes, etagVariavel(tvInformado));
+            assertEquals(estruturaisAntes + 1, contar("template_estrutural"));
+            assertEquals(variaveisAntes, contar("template_variavel"));
+        } finally {
+            apagarModeloECopias("COMPPIX", 4, copiaEstrutural, null);
+        }
+    }
+
+    @Test
+    @DisplayName("Clonar informando os dois templates: 201 com os dois referenciados e nenhum template criado")
+    void clonarComOsDoisInformados() {
+        String te = templateEstruturalDe("COMPTED", 1);
+        String tv = templateVariavelDe("COMPTED", 1);
+        long estruturaisAntes = contar("template_estrutural");
+        long variaveisAntes = contar("template_variavel");
+        try {
+            var json = api.post(CAMINHO_CLONE_COMPPIX_V2, "{\"idTemplateEstrutural\":\"" + te
+                    + "\",\"idTemplateVariavel\":\"" + tv + "\"}", comChave()).status(201).cumpreContrato("Modelo")
+                    .json();
+            assertEquals(te, json.get("idTemplateEstrutural").asString());
+            assertEquals(tv, json.get("idTemplateVariavel").asString());
+            assertEquals(estruturaisAntes, contar("template_estrutural"));
+            assertEquals(variaveisAntes, contar("template_variavel"));
+        } finally {
+            apagarModeloECopias("COMPPIX", 4, null, null);
+        }
+    }
+
+    @Test
+    @DisplayName("Completar template que a origem não tem: rascunho sem variável ganha o variável informado")
+    void completarTemplateQueAOrigemNaoTem() {
+        String te = criarEstrutural("Estrutura CLONTPL");
+        api.post("/modelos", "{\"idModelo\":\"CLONTPL\",\"descricao\":\"só estrutural\",\"idTemplateEstrutural\":\""
+                + te + "\"}", comChave()).status(201);
+        String tv = templateVariavelDe("COMPTED", 1);
+        long variaveisAntes = contar("template_variavel");
+        String copiaEstrutural = null;
+        try {
+            var json = api.post("/modelos/CLONTPL/versoes/1/clones", "{\"idTemplateVariavel\":\"" + tv + "\"}",
+                    comChave()).status(201).cumpreContrato("Modelo").json();
+            copiaEstrutural = json.get("idTemplateEstrutural").asString();
+            assertEquals(tv, json.get("idTemplateVariavel").asString());
+            assertEquals(variaveisAntes, contar("template_variavel"));
+        } finally {
+            apagarModeloECopias("CLONTPL", 2, copiaEstrutural, null);
+            apagarModelo("CLONTPL", 1);
+        }
+    }
+
+    @Test
+    @DisplayName("Template informado inexistente: 422 apontando a propriedade, e nenhum modelo nem template criado")
+    void templateInformadoInexistente() {
+        long modelosAntes = contar("modelo");
+        long estruturaisAntes = contar("template_estrutural");
+        long variaveisAntes = contar("template_variavel");
+        var resposta = api.post(CAMINHO_CLONE_COMPPIX_V2, "{\"idTemplateEstrutural\":\"" + UUID.randomUUID() + "\"}",
+                comChave()).status(422).cumpreContrato("ProblemDetails");
+        assertEquals(List.of("idTemplateEstrutural"), resposta.parametros());
+        assertEquals(modelosAntes, contar("modelo"));
+        assertEquals(estruturaisAntes, contar("template_estrutural"));
+        assertEquals(variaveisAntes, contar("template_variavel"));
+    }
+
+    @Test
+    @DisplayName("Origem inexistente tem precedência sobre template informado inexistente: 404, sem 422")
+    void origemInexistenteAntesDoTemplate() {
+        long modelosAntes = contar("modelo");
+        api.post("/modelos/COMPPIX/versoes/999/clones", "{\"idTemplateVariavel\":\"" + UUID.randomUUID() + "\"}",
+                comChave()).status(404).cumpreContrato("ProblemDetails").semDetalhesInternos();
+        assertEquals(modelosAntes, contar("modelo"));
+    }
+
+    @Test
+    @DisplayName("Template informado como nulo: 400 apontando a propriedade (estrutural e variável), e nada criado")
+    void templateInformadoNulo() {
+        long modelosAntes = contar("modelo");
+        long estruturaisAntes = contar("template_estrutural");
+        long variaveisAntes = contar("template_variavel");
+        assertEquals(List.of("idTemplateVariavel"), api.post(CAMINHO_CLONE_COMPPIX_V2,
+                "{\"idTemplateVariavel\":null}", comChave()).status(400).cumpreContrato("ProblemDetails").parametros());
+        assertEquals(List.of("idTemplateEstrutural"), api.post(CAMINHO_CLONE_COMPPIX_V2,
+                "{\"idTemplateEstrutural\":null}", comChave()).status(400).cumpreContrato("ProblemDetails")
+                .parametros());
+        assertEquals(modelosAntes, contar("modelo"));
+        assertEquals(estruturaisAntes, contar("template_estrutural"));
+        assertEquals(variaveisAntes, contar("template_variavel"));
+    }
+
+    @Test
+    @DisplayName("Mesma chave com outro template: 422 e nada criado")
+    void mesmaChaveComOutroTemplate() {
+        var chave = comChave();
+        String copiaEstrutural = null;
+        String outro = null;
+        try {
+            var primeira = api.post(CAMINHO_CLONE_COMPPIX_V2, "{\"idTemplateVariavel\":\""
+                    + templateVariavelDe("COMPTED", 1) + "\"}", chave).status(201).cumpreContrato("Modelo").json();
+            copiaEstrutural = primeira.get("idTemplateEstrutural").asString();
+            outro = criarVariavel("Variáveis chave reutilizada");
+            long modelosAntes = contar("modelo");
+            long estruturaisAntes = contar("template_estrutural");
+            long variaveisAntes = contar("template_variavel");
+            api.post(CAMINHO_CLONE_COMPPIX_V2, "{\"idTemplateVariavel\":\"" + outro + "\"}", chave).status(422)
+                    .cumpreContrato("ProblemDetails");
+            assertEquals(modelosAntes, contar("modelo"));
+            assertEquals(estruturaisAntes, contar("template_estrutural"));
+            assertEquals(variaveisAntes, contar("template_variavel"));
+        } finally {
+            apagarModeloECopias("COMPPIX", 4, copiaEstrutural, null);
+            apagarTemplateVariavel(outro);
+        }
+    }
 }

@@ -60,7 +60,10 @@ class ExemplosContratoTest {
                 "POST /modelos/{idModelo}/versoes/{versao}/publicacao 422",
                 "PATCH /templates-variaveis/{idTemplate} (requisição)",
                 "PATCH /templates-variaveis/{idTemplate} 200",
-                "PATCH /templates-variaveis/{idTemplate} 409")),
+                "PATCH /templates-variaveis/{idTemplate} 409",
+                "POST /templates-estruturais (requisição)",
+                "POST /templates-estruturais 422",
+                "POST /templates-variaveis 422")),
                 "exemplos das rotas novas não encontrados: " + validados);
     }
 
@@ -86,6 +89,31 @@ class ExemplosContratoTest {
     void clonagemModeloDescricaoVaziaRecusada() {
         assertFalse(ContratoOpenApi.validar("ClonagemModelo", "{\"descricao\":\"\"}").isEmpty());
         assertFalse(ContratoOpenApi.validar("ClonagemModelo", "{\"descricao\":\"   \"}").isEmpty());
+    }
+
+    @Test
+    @DisplayName("ClonagemModelo aceita os ids de template opcionais; null explícito é recusado (não nulável)")
+    void clonagemModeloTemplates() {
+        String id = "019ad0c0-0000-7000-8000-000000000402";
+        assertEquals(List.of(), ContratoOpenApi.validar("ClonagemModelo",
+                "{\"idTemplateVariavel\":\"" + id + "\"}"));
+        assertEquals(List.of(), ContratoOpenApi.validar("ClonagemModelo",
+                "{\"idTemplateEstrutural\":\"" + id + "\",\"idTemplateVariavel\":\"" + id + "\"}"));
+        assertFalse(ContratoOpenApi.validar("ClonagemModelo", "{\"idTemplateVariavel\":null}").isEmpty());
+        assertFalse(ContratoOpenApi.validar("ClonagemModelo", "{\"idTemplateEstrutural\":null}").isEmpty());
+        assertFalse(ContratoOpenApi.validar("ClonagemModelo", "{\"idTemplateVariavel\":\"nao-e-uuid\"}").isEmpty());
+    }
+
+    @Test
+    @DisplayName("TemplateCriacao aceita idTemplateOrigem opcional (não nulo); TemplateAlteracao não o aceita")
+    void templateCriacaoOrigem() {
+        String id = "019ad0c0-0000-7000-8000-000000000501";
+        assertEquals(List.of(), ContratoOpenApi.validar("TemplateCriacao",
+                "{\"nome\":\"Estrutura DOC v1\",\"idTemplateOrigem\":\"" + id + "\"}"));
+        assertFalse(ContratoOpenApi.validar("TemplateCriacao",
+                "{\"nome\":\"Estrutura DOC v1\",\"idTemplateOrigem\":null}").isEmpty());
+        assertFalse(ContratoOpenApi.validar("TemplateAlteracao",
+                "{\"idTemplateOrigem\":\"" + id + "\"}").isEmpty());
     }
 
     /** Valida cada exemplo ({@code example} ou {@code examples.*.value}) de cada mídia contra o schema nomeado. */

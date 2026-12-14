@@ -1,6 +1,7 @@
 package br.com.srportto.gestaocomprovantesquery.infrastructure.persistence;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import br.com.srportto.gestaocomprovantesquery.BancoDeTeste;
@@ -12,6 +13,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -118,6 +120,92 @@ class CatalogoTemplatesJdbcTest {
                     st.executeUpdate("DELETE FROM catalogo.template_variavel WHERE id_template_variavel = '" + id + "'");
                 }
             }
+        }
+    }
+
+    /** Primeiro item da listagem cujo nome é exatamente o dado (o filtro de nome traz também os que contêm). */
+    private TemplateResumo itemPorNome(TipoTemplate tipo, String nome) {
+        return catalogo.listar(tipo, filtro(null, nome, "1", "100")).items().stream()
+                .filter(item -> nome.equals(item.nome()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("template ausente da listagem: " + nome));
+    }
+
+    private static UUID inserirTemplate(Connection conexao, String tabela, String coluna, String nome)
+            throws SQLException {
+        try (var st = conexao.createStatement();
+                var rs = st.executeQuery("INSERT INTO catalogo." + tabela + " (nome_template) VALUES ('" + nome
+                        + "') RETURNING " + coluna)) {
+            rs.next();
+            return rs.getObject(1, UUID.class);
+        }
+    }
+
+    private static void inserirModeloRascunho(Connection conexao, String idModelo, UUID estrutural, UUID variavel)
+            throws SQLException {
+        try (var st = conexao.createStatement()) {
+            st.executeUpdate("INSERT INTO catalogo.modelo (id_modelo, versao, descricao, situacao,"
+                    + " id_template_estrutural, id_template_variavel)"
+                    + " VALUES ('" + idModelo + "', 1, 'Modelo de teste', 'RASCUNHO', '" + estrutural + "', '"
+                    + variavel + "')");
+        }
+    }
+
+    @Test
+    @DisplayName("Uso do template: dois modelos (rascunhos) referenciam o estrutural, então quantidadeModelosQueUsam = 2")
+    void usoDoTemplate() throws SQLException {
+        try (var conexao = BancoDeTeste.conexaoAdmin()) {
+            UUID estrutural = inserirTemplate(conexao, "template_estrutural", "id_template_estrutural", "ZZUSO Estrutural");
+            UUID variavel = inserirTemplate(conexao, "template_variavel", "id_template_variavel", "ZZUSO Variavel");
+            try {
+                inserirModeloRascunho(conexao, "ZZUSOA", estrutural, variavel);
+                inserirModeloRascunho(conexao, "ZZUSOB", estrutural, variavel);
+                assertEquals(2, itemPorNome(TipoTemplate.ESTRUTURAL, "ZZUSO Estrutural").quantidadeModelosQueUsam());
+                assertEquals(2, itemPorNome(TipoTemplate.VARIAVEL, "ZZUSO Variavel").quantidadeModelosQueUsam());
+            } finally {
+                try (var st = conexao.createStatement()) {
+                    st.executeUpdate("DELETE FROM catalogo.modelo WHERE id_modelo IN ('ZZUSOA', 'ZZUSOB')");
+                    st.executeUpdate("DELETE FROM catalogo.template_estrutural WHERE id_template_estrutural = '"
+                            + estrutural + "'");
+                    st.executeUpdate("DELETE FROM catalogo.template_variavel WHERE id_template_variavel = '"
+                            + variavel + "'");
+                }
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("Template sem uso: nenhum modelo o referencia, então quantidadeModelosQueUsam = 0")
+    void templateSemUso() throws SQLException {
+        try (var conexao = BancoDeTeste.conexaoAdmin()) {
+            UUID estrutural = inserirTemplate(conexao, "template_estrutural", "id_template_estrutural", "ZZSEMUSO Estrutural");
+            try {
+                assertEquals(0, itemPorNome(TipoTemplate.ESTRUTURAL, "ZZSEMUSO Estrutural").quantidadeModelosQueUsam());
+            } finally {
+                try (var st = conexao.createStatement()) {
+                    st.executeUpdate("DELETE FROM catalogo.template_estrutural WHERE id_template_estrutural = '"
+                            + estrutural + "'");
+                }
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("Indexador 1 no seed: PIX v3 (rascunho) tem posição 1 e Boleto v2 (rascunho) não tem")
+    void possuiIndexador1NoSeed() {
+        var itens = catalogo.listar(TipoTemplate.ESTRUTURAL, filtro("RASCUNHO", null, "1", "100")).items();
+        var porNome = itens.stream().collect(Collectors.toMap(TemplateResumo::nome, TemplateResumo::possuiIndexador1));
+        assertEquals(Boolean.TRUE, porNome.get("Estrutura PIX v3 (rascunho)"));
+        assertEquals(Boolean.FALSE, porNome.get("Estrutura Boleto v2 (rascunho)"));
+    }
+
+    @Test
+    @DisplayName("Indexador em template variável: possuiIndexador1 é nulo em todos os itens")
+    void indexadorEmTemplateVariavelEhNulo() {
+        var itens = catalogo.listar(TipoTemplate.VARIAVEL, filtro(null, null, "1", "100")).items();
+        assertTrue(!itens.isEmpty());
+        for (var item : itens) {
+            assertNull(item.possuiIndexador1(), item.nome());
         }
     }
 }

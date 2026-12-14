@@ -33,7 +33,8 @@ class ModelosController {
             Set.of("idModelo", "descricao", "idTemplateEstrutural", "idTemplateVariavel");
     private static final Set<String> PROPRIEDADES_ALTERACAO =
             Set.of("descricao", "idTemplateEstrutural", "idTemplateVariavel");
-    private static final Set<String> PROPRIEDADES_CLONAGEM = Set.of("descricao");
+    private static final Set<String> PROPRIEDADES_CLONAGEM =
+            Set.of("descricao", "idTemplateEstrutural", "idTemplateVariavel");
 
     private final CriarModeloUseCase criarModelo;
     private final AlterarModeloUseCase alterarModelo;
@@ -67,7 +68,8 @@ class ModelosController {
 
     /**
      * Clone como nova versão (design D4). O corpo é opcional: sem ele (ou {@code {}}) o modelo novo herda a descrição
-     * da origem. Ordem das recusas: 400 (cabeçalho, path, corpo), 404 (origem), 422 (versões esgotadas), 503.
+     * da origem. Nenhuma propriedade aceita {@code null} (400, inclusive {@code descricao}). Ordem das recusas: 400
+     * (cabeçalho, path, corpo), 404 (origem), 422 (versões esgotadas), 503.
      */
     @PostMapping(path = "/{idModelo}/versoes/{versao}/clones", consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<String> clonar(@PathVariable String idModelo, @PathVariable String versao,
@@ -75,11 +77,16 @@ class ModelosController {
             @RequestBody(required = false) JsonNode corpo) {
         int numeroVersao = Cabecalhos.inteiroDoPath("versao", versao);
         var json = CorpoJson.opcional(corpo, PROPRIEDADES_CLONAGEM);
-        var comando = new ClonarModeloUseCase.Comando(chave, idModelo, numeroVersao, json.texto("descricao"));
+        // null explícito é 400 em descricao e nos ids de template (design D2): ausente herda ou copia da origem, nulo não
+        json.recusarNula("descricao");
+        json.recusarNula("idTemplateEstrutural");
+        json.recusarNula("idTemplateVariavel");
+        var comando = new ClonarModeloUseCase.Comando(chave, idModelo, numeroVersao, json.texto("descricao"),
+                json.texto("idTemplateEstrutural"), json.texto("idTemplateVariavel"));
         json.confirmar(v -> {
             CorpoJson.validarChave(v, comando.idempotencyKey());
             ChaveModelo.de(v, comando.idModelo(), comando.versao());
-            ClonagemModelo.de(v, comando.descricao());
+            ClonagemModelo.de(v, comando.descricao(), comando.idTemplateEstrutural(), comando.idTemplateVariavel());
         });
         return Cabecalhos.criacao(clonarModelo.clonar(comando));
     }

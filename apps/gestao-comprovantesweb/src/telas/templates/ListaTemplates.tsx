@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router';
 import { useTemplates } from '../../api/consultas/templates.ts';
 import { EstadoErro } from '../../componentes/EstadoErro.tsx';
 import { BadgeSituacao } from '../../componentes/Situacao.tsx';
-import { formatarDataHora } from '../../utilitarios/formatacao.ts';
+import { formatarDataHora, rotuloUso } from '../../utilitarios/formatacao.ts';
 import {
   alterarParametros,
   lerEnum,
@@ -77,6 +77,7 @@ export function ListaTemplates() {
                 <Table.Th>Nome</Table.Th>
                 <Table.Th>Situação</Table.Th>
                 <Table.Th>Campos</Table.Th>
+                <Table.Th>Uso</Table.Th>
                 <Table.Th>Atualizado em</Table.Th>
               </Table.Tr>
             </Table.Thead>
@@ -92,6 +93,7 @@ export function ListaTemplates() {
                     <BadgeSituacao situacao={template.situacao} />
                   </Table.Td>
                   <Table.Td>{template.quantidadeCampos}</Table.Td>
+                  <Table.Td>{rotuloUso(template.quantidadeModelosQueUsam)}</Table.Td>
                   <Table.Td>{formatarDataHora(template.dataHoraAtualizacao)}</Table.Td>
                 </Table.Tr>
               ))}

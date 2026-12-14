@@ -4,7 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { useBlocker } from 'react-router';
 import { z } from 'zod';
-import { useSubstituirCampos } from '../../api/comandos/templates.ts';
+import { useEscritaTemplateEmCurso, useSubstituirCampos } from '../../api/comandos/templates.ts';
 import type { TipoTemplate } from '../../api/chaves.ts';
 import { useCampos, type FiltrosCampos } from '../../api/consultas/campos.ts';
 import { useTemplate } from '../../api/consultas/templates.ts';
@@ -111,15 +111,25 @@ interface Propriedades {
   etag: string;
   campos: CampoEditavel[];
   aoRecarregar: () => void;
+  // Informa ao bloco se há alteração não salva (para pedir confirmação antes de trocar ou desvincular).
+  aoAlterarSujeira: (sujo: boolean) => void;
 }
 
 // Editor da lista de campos (design D7): estado local com "salvar". Um único PUT envia a lista inteira.
-export function EditorListaCampos({ tipo, idModelo, versao, idTemplate, etag, campos, aoRecarregar }: Propriedades) {
+export function EditorListaCampos({ tipo, idModelo, versao, idTemplate, etag, campos, aoRecarregar, aoAlterarSujeira }: Propriedades) {
   const formulario = useForm<Valores>({ resolver: zodResolver(esquemaLista), defaultValues: paraValores(campos) });
   const lista = useFieldArray({ control: formulario.control, name: 'campos' });
   const linhas = useWatch({ control: formulario.control, name: 'campos' });
   const { errors, isDirty } = formulario.formState;
+
+  // Ao desmontar (troca ou saída do template), a alteração deixa de existir: o bloco é avisado com `false`.
+  useEffect(() => {
+    aoAlterarSujeira(isDirty);
+  }, [isDirty, aoAlterarSujeira]);
+  useEffect(() => () => aoAlterarSujeira(false), [aoAlterarSujeira]);
   const salvar = useSubstituirCampos(tipo);
+  // Nome e lista do mesmo template usam o mesmo ETag: enquanto uma escrita está em curso, a outra espera (evita 412 próprio).
+  const escritaEmCurso = useEscritaTemplateEmCurso(idTemplate);
   const detalhe = useTemplate(tipo, idTemplate);
   const [erroGeral, definirErroGeral] = useState<ErroDeApi | undefined>(undefined);
   // Mensagens de 422 que não têm campo visível nas linhas (ex.: `ordem`, a lista inteira).
@@ -311,7 +321,7 @@ export function EditorListaCampos({ tipo, idModelo, versao, idTemplate, etag, ca
             )}
 
             <Group justify="flex-end">
-              <Button type="submit" loading={salvar.isPending}>
+              <Button type="submit" loading={salvar.isPending} disabled={escritaEmCurso}>
                 Salvar campos
               </Button>
             </Group>

@@ -136,7 +136,13 @@ paths:
     post:
       tags: [Templates estruturais]
       operationId: criarTemplateEstrutural
-      summary: Cria um template estrutural em rascunho, sem campos
+      summary: Cria um template estrutural em rascunho, vazio ou como cópia de outro template
+      description: |
+        Cria, numa única transação, um template estrutural `RASCUNHO`. Sem `idTemplateOrigem`, nasce sem `campos`.
+        Com `idTemplateOrigem` (estrutural, `RASCUNHO` ou `PUBLICADO`), nasce com as mesmas associações da origem
+        (`idCampo`, `ordem`, `aceitaNuloVazio`, `posicaoIndexador` e `descricaoCampoTemplate`) e a resposta já traz
+        esses campos. A origem não é alterada e mantém o `ETag`. A `descricao` não é herdada: ausente, fica nula.
+        Origem inexistente ou de outro tipo responde 422 apontando `idTemplateOrigem`, e nada é criado.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -144,10 +150,16 @@ paths:
         content:
           application/json:
             schema: { $ref: '#/components/schemas/TemplateCriacao' }
-            example: { nome: Estrutura DOC v1, descricao: Campos obrigatórios do comprovante de DOC }
+            examples:
+              vazio:
+                summary: Template vazio
+                value: { nome: Estrutura DOC v1, descricao: Campos obrigatórios do comprovante de DOC }
+              copia-de-publicado:
+                summary: Cópia das associações de um template publicado
+                value: { nome: Estrutura DOC v1, idTemplateOrigem: 019ac9a0-0000-7000-8000-0000000000c3 }
       responses:
         '201':
-          description: Template criado em `RASCUNHO` com `campos` vazio (ou resposta original repetida).
+          description: Template criado em `RASCUNHO` (ou resposta original repetida).
           headers:
             Location: { $ref: '#/components/headers/Location' }
             ETag: { $ref: '#/components/headers/ETag' }
@@ -166,7 +178,30 @@ paths:
         '409': { $ref: '#/components/responses/ChaveIdempotenciaEmUso' }
         '413': { $ref: '#/components/responses/CorpoGrandeDemais' }
         '415': { $ref: '#/components/responses/TipoDeMidiaNaoSuportado' }
-        '422': { $ref: '#/components/responses/ChaveIdempotenciaReutilizada' }
+        '422':
+          description: |
+            `idTemplateOrigem` inexistente ou de outro tipo (`errors[].parametro = idTemplateOrigem`), ou a
+            `Idempotency-Key` foi reutilizada com outro corpo. Nada é criado.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+              examples:
+                origem-inexistente:
+                  summary: Origem que não existe ou é de outro tipo
+                  value:
+                    type: about:blank
+                    title: Referência inexistente
+                    status: 422
+                    detail: Um ou mais recursos referenciados não existem.
+                    errors:
+                      - { parametro: idTemplateOrigem, mensagem: 'template 019ac9a0-0000-7000-8000-000000000000 não existe' }
+                chave-reutilizada:
+                  summary: Idempotency-Key usada com outro corpo
+                  value:
+                    type: about:blank
+                    title: Idempotency-Key reutilizada
+                    status: 422
+                    detail: A Idempotency-Key já foi usada nesta rota com outro corpo.
         '500': { $ref: '#/components/responses/ErroInterno' }
         '503': { $ref: '#/components/responses/Indisponivel' }
 
@@ -276,7 +311,13 @@ paths:
     post:
       tags: [Templates variáveis]
       operationId: criarTemplateVariavel
-      summary: Cria um template variável em rascunho, sem campos
+      summary: Cria um template variável em rascunho, vazio ou como cópia de outro template
+      description: |
+        Cria, numa única transação, um template variável `RASCUNHO`. Sem `idTemplateOrigem`, nasce sem `campos`. Com
+        `idTemplateOrigem` (variável, `RASCUNHO` ou `PUBLICADO`), nasce com as mesmas associações da origem (`idCampo`,
+        `ordem`, `aceitaNuloVazio` e `descricaoCampoTemplate`) e a resposta já traz esses campos. A origem não é alterada
+        e mantém o `ETag`. A `descricao` não é herdada: ausente, fica nula. Origem inexistente ou de outro tipo responde
+        422 apontando `idTemplateOrigem`, e nada é criado.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -284,10 +325,16 @@ paths:
         content:
           application/json:
             schema: { $ref: '#/components/schemas/TemplateCriacao' }
-            example: { nome: Variáveis DOC v1 }
+            examples:
+              vazio:
+                summary: Template vazio
+                value: { nome: Variáveis DOC v1 }
+              copia-de-publicado:
+                summary: Cópia das associações de um template publicado
+                value: { nome: Variáveis DOC v2, idTemplateOrigem: 019ac9a0-0000-7000-8000-0000000000d4 }
       responses:
         '201':
-          description: Template criado em `RASCUNHO` com `campos` vazio (ou resposta original repetida).
+          description: Template criado em `RASCUNHO` (ou resposta original repetida).
           headers:
             Location: { $ref: '#/components/headers/Location' }
             ETag: { $ref: '#/components/headers/ETag' }
@@ -306,7 +353,30 @@ paths:
         '409': { $ref: '#/components/responses/ChaveIdempotenciaEmUso' }
         '413': { $ref: '#/components/responses/CorpoGrandeDemais' }
         '415': { $ref: '#/components/responses/TipoDeMidiaNaoSuportado' }
-        '422': { $ref: '#/components/responses/ChaveIdempotenciaReutilizada' }
+        '422':
+          description: |
+            `idTemplateOrigem` inexistente ou de outro tipo (`errors[].parametro = idTemplateOrigem`), ou a
+            `Idempotency-Key` foi reutilizada com outro corpo. Nada é criado.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+              examples:
+                origem-inexistente:
+                  summary: Origem que não existe ou é de outro tipo
+                  value:
+                    type: about:blank
+                    title: Referência inexistente
+                    status: 422
+                    detail: Um ou mais recursos referenciados não existem.
+                    errors:
+                      - { parametro: idTemplateOrigem, mensagem: 'template 019ac9a0-0000-7000-8000-000000000000 não existe' }
+                chave-reutilizada:
+                  summary: Idempotency-Key usada com outro corpo
+                  value:
+                    type: about:blank
+                    title: Idempotency-Key reutilizada
+                    status: 422
+                    detail: A Idempotency-Key já foi usada nesta rota com outro corpo.
         '500': { $ref: '#/components/responses/ErroInterno' }
         '503': { $ref: '#/components/responses/Indisponivel' }
 
@@ -608,6 +678,11 @@ paths:
         `aceitaNuloVazio`, `posicaoIndexador` e `descricaoCampoTemplate`) são copiadas. Os campos não são copiados: são
         referenciados, pois o catálogo de campos é global. Uma origem sem template gera um clone sem aquele template.
 
+        Cada tipo de template é tratado à parte. Se o corpo informa `idTemplateEstrutural` ou `idTemplateVariavel`, o
+        clone referencia esse template (que pode estar em `RASCUNHO` ou `PUBLICADO`), sem copiá-lo nem alterá-lo, e não
+        copia o template daquele tipo da origem. Um id informado que não existe responde 422 apontando a propriedade.
+        `null` em qualquer propriedade do corpo, inclusive `descricao`, é recusado com 400, pois o contrato não o aceita: ausente é o que herda ou copia.
+
         A origem pode estar em qualquer situação (`RASCUNHO`, `ATIVO` ou `INATIVO`) e permanece inalterada, com o mesmo
         `ETag` dos templates. A `descricao` do modelo novo é a do corpo ou, se ausente, a da origem; depois ela e os
         nomes dos templates copiados podem ser editados pelos `PATCH` (com o `ETag` devolvido pelo clone).
@@ -630,6 +705,14 @@ paths:
               com-descricao:
                 summary: Com descrição própria
                 value: { descricao: 'PIX v4 com QR' }
+              com-template-variavel:
+                summary: Usa outro template variável (o estrutural é copiado da origem)
+                value: { idTemplateVariavel: 019ad0c0-0000-7000-8000-000000000502 }
+              com-os-dois-templates:
+                summary: Usa dois templates existentes (nenhum é copiado)
+                value:
+                  idTemplateEstrutural: 019ad0c0-0000-7000-8000-000000000501
+                  idTemplateVariavel: 019ad0c0-0000-7000-8000-000000000502
       responses:
         '201':
           description: Rascunho criado com a próxima versão (ou resposta original repetida para a mesma chave).
@@ -655,12 +738,21 @@ paths:
         '415': { $ref: '#/components/responses/TipoDeMidiaNaoSuportado' }
         '422':
           description: |
-            A próxima versão passaria de 999 (`errors[].parametro = versao`), ou a `Idempotency-Key` foi reutilizada
+            A próxima versão passaria de 999 (`errors[].parametro = versao`), um `idTemplateEstrutural` ou `idTemplateVariavel` informado não existe (apontado pelo próprio nome), ou a `Idempotency-Key` foi reutilizada
             com outro corpo. Nada é criado.
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/ProblemDetails' }
               examples:
+                template-inexistente:
+                  summary: Template informado que não existe
+                  value:
+                    type: about:blank
+                    title: Referência inexistente
+                    status: 422
+                    detail: Um ou mais recursos referenciados não existem.
+                    errors:
+                      - { parametro: idTemplateVariavel, mensagem: 'template variável 019ad0c0-0000-7000-8000-0000000000ff não existe' }
                 versoes-esgotadas:
                   summary: Versão máxima (999) já existe
                   value:
@@ -921,6 +1013,9 @@ components:
           oneOf:
             - { $ref: '#/components/schemas/Descricao' }
             - { type: 'null' }
+        idTemplateOrigem:
+          $ref: '#/components/schemas/IdTemplate'
+          description: Template do mesmo tipo cujas associações são copiadas para o novo (opcional, não nulo). Não é herdado nome nem descrição.
 
     TemplateAlteracao:
       type: object
@@ -1007,13 +1102,21 @@ components:
     ClonagemModelo:
       type: object
       additionalProperties: false
-      description: Corpo opcional do clone. Sem `descricao`, o modelo novo herda a da origem.
+      description: |
+        Corpo opcional do clone. Sem `descricao`, o modelo novo herda a da origem. Cada `idTemplate*` ausente faz o clone
+        copiar o template daquele tipo da origem; presente, referencia o informado (sem copiar). Nenhuma propriedade aceita `null` (400), inclusive `descricao`: ausente é o que herda ou copia.
       properties:
         descricao:
           allOf:
             - { $ref: '#/components/schemas/Descricao' }
           minLength: 1
           pattern: '\S'
+        idTemplateEstrutural:
+          $ref: '#/components/schemas/IdTemplate'
+          description: Template estrutural existente a referenciar (`RASCUNHO` ou `PUBLICADO`), sem cópia.
+        idTemplateVariavel:
+          $ref: '#/components/schemas/IdTemplate'
+          description: Template variável existente a referenciar (`RASCUNHO` ou `PUBLICADO`), sem cópia.
 
     ModeloAlteracao:
       type: object

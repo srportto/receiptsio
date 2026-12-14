@@ -7,7 +7,6 @@ import br.com.srportto.gestaocomprovantescommand.domain.model.template.DetalheTe
 import br.com.srportto.gestaocomprovantescommand.domain.model.template.TemplateEstrutural;
 import br.com.srportto.gestaocomprovantescommand.domain.model.template.TemplateVariavel;
 import br.com.srportto.gestaocomprovantescommand.domain.port.out.RepresentacaoCriacao;
-import java.util.Map;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import tools.jackson.databind.json.JsonMapper;
@@ -35,20 +34,18 @@ class RepresentacoesCriacaoConfig {
                 json.writeValueAsString(Representacoes.ModeloJson.de(modelo)));
     }
 
+    /** Vazio (sem origem) ou com os campos copiados: o detalhe traz os campos referenciados, com nome e tipo. */
     @Bean
-    RepresentacaoCriacao<TemplateEstrutural> representacaoTemplateEstrutural(JsonMapper json) {
-        // template nasce sem campos: o detalhe não precisa carregar campo nenhum
-        return template -> new RespostaCriacao(CRIADO, "/templates-estruturais/" + template.idTemplate(),
-                Cabecalhos.etag(template.versaoControle()),
-                json.writeValueAsString(Representacoes.TemplateEstruturalJson.de(new DetalheTemplate<>(template,
-                        Map.of()))));
+    RepresentacaoCriacao<DetalheTemplate<TemplateEstrutural>> representacaoTemplateEstrutural(JsonMapper json) {
+        return detalhe -> new RespostaCriacao(CRIADO, "/templates-estruturais/" + detalhe.template().idTemplate(),
+                Cabecalhos.etag(detalhe.template().versaoControle()),
+                json.writeValueAsString(Representacoes.TemplateEstruturalJson.de(detalhe)));
     }
 
     @Bean
-    RepresentacaoCriacao<TemplateVariavel> representacaoTemplateVariavel(JsonMapper json) {
-        return template -> new RespostaCriacao(CRIADO, "/templates-variaveis/" + template.idTemplate(),
-                Cabecalhos.etag(template.versaoControle()),
-                json.writeValueAsString(Representacoes.TemplateVariavelJson.de(new DetalheTemplate<>(template,
-                        Map.of()))));
+    RepresentacaoCriacao<DetalheTemplate<TemplateVariavel>> representacaoTemplateVariavel(JsonMapper json) {
+        return detalhe -> new RespostaCriacao(CRIADO, "/templates-variaveis/" + detalhe.template().idTemplate(),
+                Cabecalhos.etag(detalhe.template().versaoControle()),
+                json.writeValueAsString(Representacoes.TemplateVariavelJson.de(detalhe)));
     }
 }

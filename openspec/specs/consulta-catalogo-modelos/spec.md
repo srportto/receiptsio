@@ -177,7 +177,7 @@ A aplicação SHALL expor `GET /disponibilidade` (rota padrão do catálogo) e l
 - **THEN** recebe 200 com `items` vazio, `totalElements` 0 e `totalPages` 0
 
 ### Requirement: Listagem de templates
-`GET /templates-estruturais` e `GET /templates-variaveis` SHALL devolver `{ items, pagination }` com os templates do tipo, em ordem fixa (`nome` crescente sem distinguir maiúsculas, depois `idTemplate` crescente). Cada item MUST conter `idTemplate`, `nome`, `descricao` (nula quando ausente), `situacao` (`RASCUNHO` ou `PUBLICADO`), `quantidadeCampos` e `dataHoraAtualizacao`. As listagens SHALL aceitar os filtros opcionais `situacao` e `nome` (contém, sem distinguir maiúsculas, `%` e `_` literais), combináveis por E lógico, e a mesma paginação da listagem de modelos.
+`GET /templates-estruturais` e `GET /templates-variaveis` SHALL devolver `{ items, pagination }` com os templates do tipo, em ordem fixa (`nome` crescente sem distinguir maiúsculas, depois `idTemplate` crescente). Cada item MUST conter `idTemplate`, `nome`, `descricao` (nula quando ausente), `situacao` (`RASCUNHO` ou `PUBLICADO`), `quantidadeCampos`, `quantidadeModelosQueUsam` (modelos de qualquer situação que referenciam o template), `possuiIndexador1` (se há campo na posição de indexador 1; sempre nulo nos templates variáveis) e `dataHoraAtualizacao`. As listagens SHALL aceitar os filtros opcionais `situacao` e `nome` (contém, sem distinguir maiúsculas, `%` e `_` literais), combináveis por E lógico, e a mesma paginação da listagem de modelos.
 
 #### Scenario: Rascunhos estruturais do seed
 - **WHEN** o cliente chama `GET /templates-estruturais?situacao=RASCUNHO`
@@ -194,6 +194,22 @@ A aplicação SHALL expor `GET /disponibilidade` (rota padrão do catálogo) e l
 #### Scenario: Filtro por nome
 - **WHEN** o cliente chama `GET /templates-variaveis?nome=pix`
 - **THEN** recebe só templates variáveis cujo nome contém `pix`, em qualquer situação
+
+#### Scenario: Uso do template
+- **WHEN** o cliente lista os templates estruturais, e o do `COMPPIX` v2 também é referenciado por um rascunho de `COMPDOC`
+- **THEN** o item desse template traz `quantidadeModelosQueUsam = 2`
+
+#### Scenario: Template sem uso
+- **WHEN** existe um template que nenhum modelo referencia
+- **THEN** o item dele traz `quantidadeModelosQueUsam = 0`
+
+#### Scenario: Indexador 1
+- **WHEN** o cliente lista os templates estruturais com o seed carregado
+- **THEN** `Estrutura PIX v3 (rascunho)` traz `possuiIndexador1 = true` e `Estrutura Boleto v2 (rascunho)` traz `possuiIndexador1 = false`
+
+#### Scenario: Indexador em template variável
+- **WHEN** o cliente lista os templates variáveis
+- **THEN** todos os itens trazem `possuiIndexador1` nulo
 
 ### Requirement: Detalhe do template com campos e modelos que o usam
 `GET /templates-estruturais/{idTemplate}` e `GET /templates-variaveis/{idTemplate}` SHALL devolver o template (`idTemplate`, `nome`, `descricao`, `situacao`, `dataHoraCriacao`, `dataHoraAtualizacao`), a lista `campos` em `ordem` crescente, com o mesmo formato de campo do detalhe de modelo (`CampoEstrutural` com `posicaoIndexador`, `CampoVariavel` sem ele), e a lista `modelosQueUsam` com `idModelo`, `versao` e `situacao` de cada modelo que referencia o template, em ordem `idModelo` crescente e `versao` decrescente. A resposta MUST NOT trazer `ETag` nem versão técnica do recurso: a visão editável fica na aplicação de escrita. Template inexistente MUST responder 404.

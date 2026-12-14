@@ -251,7 +251,7 @@ Permite escolher, copiar ou criar o template estrutural e o variável ao criar o
   telas em `apps/gestao-comprovantesweb/README.md`.
 - **Banco:** sem migration.
 
-Estado: implementada e revisada; falta arquivar a change. Testes: command 313, query 244 e portal 177, sem falhas nem pulados.
+Estado: implementada, revisada e arquivada em 2026-12-14. Testes: command 313, query 244 e portal 177, sem falhas nem pulados.
 Auditoria do `java-revisor` e revisão do portal: APROVADO (a do portal na 2ª passada).
 
 **Prova ponta a ponta do portal (2026-12-14):** Chrome headless, com cliques e digitação reais, contra o portal, a query e a command

@@ -1,0 +1,22 @@
+meta {
+  name: Listar com size inválido (400)
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/comprovantes?size=0
+  body: none
+  auth: none
+}
+
+tests {
+  test("400 Problem Details com errors", function () {
+    expect(res.status).to.equal(400);
+    expect(res.body.errors).to.be.an("array");
+  });
+}
+
+docs {
+  size abaixo do mínimo (1): 400 com todos os parâmetros inválidos juntos em errors[].
+}

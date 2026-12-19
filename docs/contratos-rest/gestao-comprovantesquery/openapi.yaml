@@ -1,11 +1,17 @@
 openapi: 3.1.0
 info:
   title: gestao-comprovantesquery
-  version: 1.1.0
+  version: 1.2.1
   description: |
-    API REST **somente leitura** do catálogo de modelos de comprovante (schema `catalogo` do PostgreSQL).
-    Atende o portal web de gestão do catálogo: listar, filtrar e detalhar modelos com seus campos, buscar
-    campos e listar e detalhar templates (com os modelos que os usam).
+    API REST **somente leitura** do catálogo de modelos de comprovante (schema `catalogo` do PostgreSQL)
+    e dos comprovantes emitidos (schema `comprovantes`). Atende o portal web de gestão do catálogo: listar,
+    filtrar e detalhar modelos com seus campos, buscar campos e listar e detalhar templates (com os
+    modelos que os usam). Desde a **1.2.0**, também lista os comprovantes emitidos na `gestao-comprovantescommand`
+    (`GET /comprovantes`), com filtros pelos indexadores desnormalizados.
+
+    Na **1.2.1**, parâmetro de consulta repetido, caractere nulo (`%00`) em `indexador*` e codificação inválida
+    da query string (não UTF-8) passam a responder 400 em vez de 200 vazio ou 500; a codificação inválida vale
+    para todas as rotas. A mensagem de `size` fora da faixa passou a ser `deve ser um inteiro de 1 a 100`.
 
     A query não expõe `ETag`: para editar, o cliente abre a visão editável na `gestao-comprovantescommand`.
 
@@ -26,6 +32,8 @@ tags:
     description: Consulta do catálogo global de campos
   - name: Templates
     description: Consulta de templates estruturais e variáveis
+  - name: Comprovantes
+    description: Consulta dos comprovantes emitidos
 
 paths:
   /modelos:
@@ -310,6 +318,92 @@ paths:
         '500': { $ref: '#/components/responses/ErroInterno' }
         '503': { $ref: '#/components/responses/Indisponivel' }
 
+  /comprovantes:
+    get:
+      tags: [Comprovantes]
+      operationId: listarComprovantes
+      summary: Lista os comprovantes emitidos (paginada)
+      description: |
+        Filtros opcionais e combináveis (E lógico): `indexador1` a `indexador5` comparam com o valor
+        persistido na posição indicada dos `indexadores` do comprovante por **igualdade estrita de texto**
+        (diferença de maiúsculas/minúsculas conta). Filtro ausente não restringe aquela posição. Presente e
+        vazio (ou só espaços) responde 400. Parâmetro de consulta fora do contrato também responde 400
+        (entrada estrita), junto com os demais erros em `errors[]`. Parâmetro informado mais de uma vez
+        (qualquer um dos sete) responde 400 com `não pode ser repetido`, um erro por parâmetro. Caractere nulo
+        (`%00`) em `indexador*` e codificação inválida da query string também respondem 400.
+
+        Ordenação fixa: `dataHoraEmissao` decrescente, empate desempatado por `idComprovante` decrescente.
+        Cada item é autossuficiente: `valores` completos, na mesma forma de dados enviada na emissão
+        (`DECIMAL` como texto, `DATA_HORA` ISO 8601 com fuso etc.). Página além da última responde 200 com
+        `items` vazio. A emissão pertence à `gestao-comprovantescommand`.
+      parameters:
+        - $ref: '#/components/parameters/Indexador1'
+        - $ref: '#/components/parameters/Indexador2'
+        - $ref: '#/components/parameters/Indexador3'
+        - $ref: '#/components/parameters/Indexador4'
+        - $ref: '#/components/parameters/Indexador5'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Página de comprovantes (pode ser vazia).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaComprovantes' }
+              examples:
+                sem-filtro:
+                  summary: Sem filtro (page 1, size 20 por padrão)
+                  value:
+                    items:
+                      - idComprovante: 019ac9a0-8c2f-7a1b-9d4e-2f6a1b3c5d70
+                        idModelo: COMPPIX
+                        versao: 2
+                        indexadores: { '1': '019ac9a0-7b1e-7c3d-9f00-0000000000e1', '2': 'contato@exemplo.com.br' }
+                        valores:
+                          id_transacao: 019ac9a0-7b1e-7c3d-9f00-0000000000e1
+                          chave_pix_recebedor: contato@exemplo.com.br
+                          data_hora_transacao: '2026-12-19T14:30:00-03:00'
+                          cpf_pagador: 123.456.789-00
+                          valor: '150.00'
+                          status_liquidacao: LIQUIDADO
+                          instituicao_pagador: Banco Exemplo S.A.
+                          instituicao_recebedor: Banco Outro S.A.
+                          canal_pagamento: APP
+                          motivo_pagamento: Pagamento de nota fiscal
+                          numero_lote: 7
+                        dataHoraEmissao: '2026-12-19T14:30:05-03:00'
+                    pagination: { page: 1, size: 20, totalElements: 1, totalPages: 1 }
+                filtro-indexador2:
+                  summary: '?indexador2=contato@exemplo.com.br&size=50'
+                  value:
+                    items:
+                      - idComprovante: 019ac9a0-8c2f-7a1b-9d4e-2f6a1b3c5d70
+                        idModelo: COMPPIX
+                        versao: 2
+                        indexadores: { '1': '019ac9a0-7b1e-7c3d-9f00-0000000000e1', '2': 'contato@exemplo.com.br' }
+                        valores:
+                          id_transacao: 019ac9a0-7b1e-7c3d-9f00-0000000000e1
+                          chave_pix_recebedor: contato@exemplo.com.br
+                          data_hora_transacao: '2026-12-19T14:30:00-03:00'
+                          cpf_pagador: 123.456.789-00
+                          valor: '150.00'
+                          status_liquidacao: LIQUIDADO
+                          instituicao_pagador: Banco Exemplo S.A.
+                          instituicao_recebedor: Banco Outro S.A.
+                          canal_pagamento: APP
+                          motivo_pagamento: Pagamento de nota fiscal
+                          numero_lote: 7
+                        dataHoraEmissao: '2026-12-19T14:30:05-03:00'
+                    pagination: { page: 1, size: 50, totalElements: 1, totalPages: 1 }
+                sem-itens:
+                  summary: Filtro sem correspondência (200, não 404)
+                  value:
+                    items: []
+                    pagination: { page: 1, size: 20, totalElements: 0, totalPages: 0 }
+        '400': { $ref: '#/components/responses/RequisicaoInvalida' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+        '503': { $ref: '#/components/responses/Indisponivel' }
+
 components:
   parameters:
     NomeFiltro:
@@ -331,14 +425,54 @@ components:
       name: page
       in: query
       required: false
-      description: Número da página, a partir de 1.
+      description: Número da página, a partir de 1. Repetido responde 400.
       schema: { type: integer, minimum: 1, default: 1 }
     Size:
       name: size
       in: query
       required: false
-      description: Itens por página.
+      description: Itens por página. Repetido responde 400.
       schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    Indexador1:
+      name: indexador1
+      in: query
+      required: false
+      description: |
+        Filtra pela posição 1 dos `indexadores` do comprovante (igualdade estrita de texto).
+        Ausente = não filtra. Presente e vazio (ou só espaços) responde 400. Caractere nulo (`%00`) e parâmetro repetido também respondem 400.
+      schema: { type: string, minLength: 1 }
+    Indexador2:
+      name: indexador2
+      in: query
+      required: false
+      description: |
+        Filtra pela posição 2 dos `indexadores` do comprovante (igualdade estrita de texto).
+        Ausente = não filtra. Presente e vazio (ou só espaços) responde 400. Caractere nulo (`%00`) e parâmetro repetido também respondem 400.
+      schema: { type: string, minLength: 1 }
+    Indexador3:
+      name: indexador3
+      in: query
+      required: false
+      description: |
+        Filtra pela posição 3 dos `indexadores` do comprovante (igualdade estrita de texto).
+        Ausente = não filtra. Presente e vazio (ou só espaços) responde 400. Caractere nulo (`%00`) e parâmetro repetido também respondem 400.
+      schema: { type: string, minLength: 1 }
+    Indexador4:
+      name: indexador4
+      in: query
+      required: false
+      description: |
+        Filtra pela posição 4 dos `indexadores` do comprovante (igualdade estrita de texto).
+        Ausente = não filtra. Presente e vazio (ou só espaços) responde 400. Caractere nulo (`%00`) e parâmetro repetido também respondem 400.
+      schema: { type: string, minLength: 1 }
+    Indexador5:
+      name: indexador5
+      in: query
+      required: false
+      description: |
+        Filtra pela posição 5 dos `indexadores` do comprovante (igualdade estrita de texto).
+        Ausente = não filtra. Presente e vazio (ou só espaços) responde 400. Caractere nulo (`%00`) e parâmetro repetido também respondem 400.
+      schema: { type: string, minLength: 1 }
     IdTemplatePath:
       name: idTemplate
       in: path
@@ -503,6 +637,51 @@ components:
           items: { $ref: '#/components/schemas/TemplateResumo' }
         pagination: { $ref: '#/components/schemas/Pagination' }
 
+    # ------------------------------------------------------------------ comprovantes
+    IndexadoresComprovante:
+      type: object
+      minProperties: 1
+      description: |
+        Indexadores desnormalizados na emissão: a chave é a posição do campo no template estrutural
+        (`"1"` a `"5"`) e o valor é o texto do campo. Só aparecem as posições definidas pelo modelo.
+      patternProperties:
+        '^[1-5]$': { type: string, minLength: 1 }
+      additionalProperties: false
+
+    ValoresComprovante:
+      type: object
+      description: |
+        Valores completos do comprovante, indexados pelo `nomeCampo` do campo, na mesma forma de dados
+        enviada na emissão: `TEXTO` → texto; `INTEIRO` → inteiro JSON; `DECIMAL` → texto decimal exato;
+        `DATA` → `yyyy-mm-dd`; `DATA_HORA` → ISO 8601 com fuso; `BOOLEANO` → booleano JSON; `UUID` →
+        texto RFC 4122.
+      additionalProperties:
+        type: [string, number, boolean, 'null']
+
+    ComprovanteResumo:
+      type: object
+      description: Item autossuficiente da listagem (não precisa de outra consulta para exibir).
+      required: [idComprovante, idModelo, versao, indexadores, valores, dataHoraEmissao]
+      properties:
+        idComprovante: { type: string, format: uuid }
+        idModelo: { $ref: '#/components/schemas/IdModelo' }
+        versao: { $ref: '#/components/schemas/Versao' }
+        indexadores: { $ref: '#/components/schemas/IndexadoresComprovante' }
+        valores: { $ref: '#/components/schemas/ValoresComprovante' }
+        dataHoraEmissao:
+          type: string
+          format: date-time
+          description: Instante da emissão (UTC); critério da ordenação fixa da listagem.
+
+    PaginaComprovantes:
+      type: object
+      required: [items, pagination]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ComprovanteResumo' }
+        pagination: { $ref: '#/components/schemas/Pagination' }
+
     ModeloReferencia:
       type: object
       description: Modelo que referencia o template.
@@ -580,21 +759,45 @@ components:
             required: [parametro, mensagem]
             properties:
               parametro: { type: string, example: size }
-              mensagem: { type: string, example: deve ser no máximo 100 }
+              mensagem: { type: string, example: deve ser um inteiro de 1 a 100 }
 
   responses:
     RequisicaoInvalida:
-      description: Parâmetro inválido (situacao desconhecida, size acima de 100, idModelo fora do padrão etc.).
+      description: |
+        Parâmetro inválido (situacao desconhecida, size fora de 1 a 100, idModelo fora do padrão,
+        `indexador*` vazio ou com caractere nulo, parâmetro repetido, parâmetro de consulta fora do contrato etc.).
+        Todas as ocorrências vêm juntas em `errors[]` (entrada estrita: nada é ignorado em silêncio). Codificação
+        inválida da query string também responde 400, com o `detail` que diz o que está errado e sem `errors[]`.
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/ProblemDetails' }
-          example:
-            type: about:blank
-            title: Requisição inválida
-            status: 400
-            detail: Um ou mais parâmetros são inválidos.
-            errors:
-              - { parametro: size, mensagem: deve ser no máximo 100 }
+          examples:
+            size-acima-do-limite:
+              value:
+                type: about:blank
+                title: Requisição inválida
+                status: 400
+                detail: Um ou mais parâmetros são inválidos.
+                errors:
+                  - { parametro: size, mensagem: deve ser um inteiro de 1 a 100 }
+            parametro-repetido:
+              summary: Parâmetro de consulta informado mais de uma vez
+              value:
+                type: about:blank
+                title: Requisição inválida
+                status: 400
+                detail: Um ou mais parâmetros são inválidos.
+                errors:
+                  - { parametro: size, mensagem: não pode ser repetido }
+            parametro-desconhecido:
+              summary: Parâmetro de consulta fora do contrato
+              value:
+                type: about:blank
+                title: Requisição inválida
+                status: 400
+                detail: Um ou mais parâmetros são inválidos.
+                errors:
+                  - { parametro: pagina, mensagem: parâmetro de consulta desconhecido }
     NaoEncontrado:
       description: Não existe modelo com o idModelo e a versao informados.
       content:

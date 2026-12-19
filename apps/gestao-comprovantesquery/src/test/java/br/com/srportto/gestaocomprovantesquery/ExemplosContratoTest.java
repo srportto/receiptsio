@@ -15,8 +15,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Os exemplos de resposta do {@code openapi.yaml} cumprem os próprios schemas, e os schemas das listagens de campos
- * e templates recusam o que o domínio não admite.
+ * Os exemplos de resposta do {@code openapi.yaml} cumprem os próprios schemas, e os schemas das listagens de campos,
+ * templates e comprovantes recusam o que o domínio não admite.
  */
 class ExemplosContratoTest {
 
@@ -86,8 +86,36 @@ class ExemplosContratoTest {
         // Os exemplos das rotas novas existem e foram validados (cobrem também os schemas aninhados).
         Set<String> schemas = new TreeSet<>();
         exemplos.forEach(e -> schemas.add(e.schema()));
+        // PaginaComprovantes puxa ComprovanteResumo aninhado (o conjunto só vê schemas de nível de resposta)
         assertTrue(schemas.containsAll(Set.of("PaginaCampos", "PaginaTemplates", "TemplateEstruturalDetalhe",
-                "TemplateVariavelDetalhe")), schemas.toString());
+                "TemplateVariavelDetalhe", "PaginaComprovantes")), schemas.toString());
+    }
+
+    private static final String COMPROVANTE_RESUMO = "{\"idComprovante\":\"019ac9a0-8c2f-7a1b-9d4e-2f6a1b3c5d70\","
+            + "\"idModelo\":\"COMPPIX\",\"versao\":2,"
+            + "\"indexadores\":{\"1\":\"019ac9a0-7b1e-7c3d-9f00-0000000000e1\",\"2\":\"contato@exemplo.com.br\"},"
+            + "\"valores\":{\"valor\":\"150.00\",\"numero_lote\":7,\"canal_pagamento\":\"APP\"},"
+            + "\"dataHoraEmissao\":\"2026-12-19T14:30:05-03:00\"}";
+
+    @Test
+    @DisplayName("ComprovanteResumo traz valores na forma de dados da emissão (DECIMAL como texto)")
+    void comprovanteResumoFormaDeDados() {
+        assertEquals(List.of(), ContratoOpenApi.validar("ComprovanteResumo", COMPROVANTE_RESUMO));
+    }
+
+    @Test
+    @DisplayName("ComprovanteResumo recusa campo obrigatório faltando e indexador fora das posições 1 a 5")
+    void comprovanteResumoEstrito() {
+        // Sem indexadores não há item de listagem (a posição 1 sempre existe no template estrutural)
+        assertFalse(ContratoOpenApi.validar("ComprovanteResumo",
+                COMPROVANTE_RESUMO.replace("\"indexadores\":{\"1\":\"019ac9a0-7b1e-7c3d-9f00-0000000000e1\","
+                        + "\"2\":\"contato@exemplo.com.br\"},", "")).isEmpty());
+        // Posição 6 não existe no template estrutural (entrada estrita)
+        assertFalse(ContratoOpenApi.validar("ComprovanteResumo",
+                COMPROVANTE_RESUMO.replace("\"indexadores\":{\"1\":", "\"indexadores\":{\"6\":")).isEmpty());
+        // Valor de indexador é texto: número não representa igualdade estrita de texto
+        assertFalse(ContratoOpenApi.validar("ComprovanteResumo",
+                COMPROVANTE_RESUMO.replace("\"1\":\"019ac9a0-7b1e-7c3d-9f00-0000000000e1\"", "\"1\":1")).isEmpty());
     }
 
     private static final String TEMPLATE_RESUMO = "{\"idTemplate\":\"0190a1b2-0000-7000-8000-000000000011\","

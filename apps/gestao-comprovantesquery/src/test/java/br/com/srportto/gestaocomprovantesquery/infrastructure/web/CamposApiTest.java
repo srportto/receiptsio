@@ -168,4 +168,14 @@ class CamposApiTest {
         var resposta = api.get("/campos?nome=%00").status(400).cumpreContrato("ProblemDetails");
         assertEquals(List.of("nome"), parametrosComErro(resposta.json()));
     }
+
+    @Test
+    @DisplayName("Codificação inválida na query de /campos: 400 application/problem+json, não 500")
+    void codificacaoInvalidaEmCampos() {
+        // a falha ocorre na leitura dos parâmetros pelo container, por isso vale para todas as rotas da query
+        var resposta = api.get("/campos?nome=%ED%A0%80").status(400).cumpreContrato("ProblemDetails");
+        assertTrue(resposta.cabecalho("Content-Type").startsWith("application/problem+json"));
+        assertEquals("A codificação dos parâmetros de consulta é inválida (esperado UTF-8).",
+                resposta.json().get("detail").asString());
+    }
 }

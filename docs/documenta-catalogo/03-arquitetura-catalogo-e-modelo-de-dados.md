@@ -254,9 +254,9 @@ O repositório tem duas provas executáveis. Ambas rodam no banco real e devolve
 
 ```mermaid
 flowchart LR
-    V1["🧪 verificar-catalogo.sql<br/>75 cenários em transação revertida"]
+    V1["🧪 verificar-catalogo.sql<br/>109 cenários em transação revertida"]
     V2["🔁 verificar-concorrencia.sh<br/>duas sessões psql de verdade"]
-    V1 --> OK1["Esperado: 75 OK, 0 FALHA, saída 0"]
+    V1 --> OK1["Esperado: 109 OK, 0 FALHA, saída 0"]
     V2 --> OK2["Esperado: VERIFICAÇÃO DE CONCORRÊNCIA OK, saída 0"]
 ```
 

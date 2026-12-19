@@ -1,0 +1,23 @@
+meta {
+  name: Listar com parâmetro desconhecido (400)
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/comprovantes?ordem=xyz
+  body: none
+  auth: none
+}
+
+tests {
+  test("400 Problem Details com errors", function () {
+    expect(res.status).to.equal(400);
+    expect(res.body.errors).to.be.an("array");
+  });
+}
+
+docs {
+  Parâmetro de consulta fora do contrato (entrada estrita) responde 400, junto com os demais
+  erros em errors[]. A ordenação da listagem é fixa: dataHoraEmissao DESC, idComprovante DESC.
+}

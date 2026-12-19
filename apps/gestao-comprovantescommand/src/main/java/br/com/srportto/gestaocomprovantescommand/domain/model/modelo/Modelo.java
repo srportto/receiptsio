@@ -49,12 +49,15 @@ public record Modelo(ChaveModelo chave, Descricao descricao, SituacaoModelo situ
      * Publica o rascunho (ATIVO). Antes de qualquer mudança, verifica todas as pré-condições e reporta as violações
      * juntas (422 em {@code errors[]}): estrutural ausente ({@code idTemplateEstrutural}), variável ausente
      * ({@code idTemplateVariavel}) e estrutural sem campo na posição de indexador 1
-     * ({@code templateEstrutural.posicaoIndexador}). Só RASCUNHO publica; o resto responde 409.
+     * ({@code templateEstrutural.posicaoIndexador}) e nomes de campo ambíguos ({@code templates.nomeCampo}, com os
+     * nomes na mensagem). Só RASCUNHO publica; o resto responde 409.
      *
      * <p>{@code estrutural} e {@code variavel} são os templates já travados pela aplicação; {@code null} = ausente.
+     * {@code nomesAmbiguos} é calculado pela aplicação com {@code NomesAmbiguos.de}; lista vazia = sem ambiguidade.
      * A {@code versaoControle} não muda aqui: quem incrementa o {@code data_version} é o adaptador.
      */
-    public Modelo publicar(TemplateEstrutural estrutural, TemplateVariavel variavel, OffsetDateTime agora) {
+    public Modelo publicar(TemplateEstrutural estrutural, TemplateVariavel variavel, List<String> nomesAmbiguos,
+            OffsetDateTime agora) {
         if (!situacao.editavel()) {
             throw new ModeloPublicadoException(chave.toString(), situacao.name());
         }
@@ -70,6 +73,11 @@ public record Modelo(ChaveModelo chave, Descricao descricao, SituacaoModelo situ
         if (estruturalPresente && estrutural.campos().stream().noneMatch(Modelo::indexadorUm)) {
             erros.add(new ErroValidacao("templateEstrutural.posicaoIndexador",
                     "template estrutural sem campo na posição de indexador 1"));
+        }
+        // dois campos diferentes com o mesmo nome na união dos templates: a composição do modelo não seria única
+        if (!nomesAmbiguos.isEmpty()) {
+            erros.add(new ErroValidacao("templates.nomeCampo",
+                    "campos diferentes com o mesmo nome: " + String.join(", ", nomesAmbiguos)));
         }
         if (!erros.isEmpty()) {
             throw new PrecondicaoNaoAtendidaException(erros);

@@ -1,0 +1,51 @@
+meta {
+  name: Formato inválido por tipoDado no COMPPIX v2 (400)
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{baseUrl}}/comprovantes
+  body: json
+  auth: none
+}
+
+headers {
+  Idempotency-Key: formato-{{sufixoEmissao}}
+}
+
+body:json {
+  {
+    "idModelo": "COMPPIX",
+    "versao": 2,
+    "valores": {
+      "id_transacao": "019ac9a0-7b1e-7c3d-9f00-0000000000f1",
+      "chave_pix_recebedor": "contato@exemplo.com.br",
+      "data_hora_transacao": "2026-12-19T14:30",
+      "cpf_pagador": "123.456.789-00",
+      "valor": "abc",
+      "status_liquidacao": "LIQUIDADO",
+      "instituicao_pagador": "Banco Exemplo S.A.",
+      "instituicao_recebedor": "Banco Outro S.A.",
+      "canal_pagamento": "APP",
+      "numero_lote": 9223372036854775808
+    }
+  }
+}
+
+tests {
+  test("400 com um erro por valor fora do formato, todos em errors[]", function () {
+    expect(res.status).to.equal(400);
+    expect(res.headers["content-type"]).to.contain("application/problem+json");
+    const parametros = res.body.errors.map(e => e.parametro);
+    // DECIMAL "abc", DATA_HORA sem fuso e INTEIRO fora da faixa ±(2^53 − 1): os três juntos, nada gravado
+    expect(parametros).to.include.members(["valores.valor", "valores.data_hora_transacao", "valores.numero_lote"]);
+  });
+}
+
+docs {
+  Um corpo com um valor inválido por tipo: `valor` (DECIMAL "abc"), `data_hora_transacao` (DATA_HORA sem
+  fuso) e `numero_lote` (INTEIRO 9223372036854775808, acima de 2^53 − 1). Os três vêm juntos em errors[],
+  com parametro = valores.<nomeCampo>, e nada é gravado. O número grande vai literal no corpo: a coleção
+  envia o texto do arquivo como está, sem reescrever o número. Erro de validação não grava a chave.
+}

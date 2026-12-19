@@ -5,12 +5,15 @@ import br.com.srportto.gestaocomprovantescommand.domain.model.idempotencia.Chave
 import br.com.srportto.gestaocomprovantescommand.domain.model.idempotencia.CorpoCanonico;
 import br.com.srportto.gestaocomprovantescommand.domain.model.idempotencia.RespostaCriacao;
 import br.com.srportto.gestaocomprovantescommand.domain.model.modelo.Modelo;
+import br.com.srportto.gestaocomprovantescommand.domain.model.template.NomesAmbiguos;
 import br.com.srportto.gestaocomprovantescommand.domain.model.template.TemplateEstrutural;
 import br.com.srportto.gestaocomprovantescommand.domain.model.template.TemplateVariavel;
 import br.com.srportto.gestaocomprovantescommand.domain.model.validacao.Validacao;
 import br.com.srportto.gestaocomprovantescommand.domain.model.valor.ChaveModelo;
+import br.com.srportto.gestaocomprovantescommand.domain.model.valor.IdCampo;
 import br.com.srportto.gestaocomprovantescommand.domain.model.valor.IdTemplate;
 import br.com.srportto.gestaocomprovantescommand.domain.port.in.PublicarModeloUseCase;
+import br.com.srportto.gestaocomprovantescommand.domain.port.out.Campos;
 import br.com.srportto.gestaocomprovantescommand.domain.port.out.ChavesIdempotencia;
 import br.com.srportto.gestaocomprovantescommand.domain.port.out.Modelos;
 import br.com.srportto.gestaocomprovantescommand.domain.port.out.RepresentacaoCriacao;
@@ -19,6 +22,8 @@ import br.com.srportto.gestaocomprovantescommand.domain.port.out.TemplatesVariav
 import br.com.srportto.gestaocomprovantescommand.domain.port.out.Transacao;
 import java.time.Clock;
 import java.time.OffsetDateTime;
+import java.util.HashSet;
+import java.util.List;
 
 /**
  * Publica um rascunho (design D3), numa transação só e nesta ordem: 0) idempotência (o replay devolve a resposta
@@ -32,16 +37,18 @@ public class PublicarModeloService implements PublicarModeloUseCase {
     private final Modelos modelos;
     private final TemplatesEstruturais estruturais;
     private final TemplatesVariaveis variaveis;
+    private final Campos campos;
     private final Clock relogio;
     private final RepresentacaoCriacao<Modelo> representacao;
 
     public PublicarModeloService(Transacao transacao, ChavesIdempotencia chaves, Modelos modelos,
-            TemplatesEstruturais estruturais, TemplatesVariaveis variaveis, Clock relogio,
+            TemplatesEstruturais estruturais, TemplatesVariaveis variaveis, Campos campos, Clock relogio,
             RepresentacaoCriacao<Modelo> representacao) {
         this.idempotencia = new CriacaoIdempotente(transacao, chaves);
         this.modelos = modelos;
         this.estruturais = estruturais;
         this.variaveis = variaveis;
+        this.campos = campos;
         this.relogio = relogio;
         this.representacao = representacao;
     }
@@ -69,7 +76,17 @@ public class PublicarModeloService implements PublicarModeloUseCase {
         OffsetDateTime agora = OffsetDateTime.now(relogio);
         TemplateEstrutural estrutural = travarEstrutural(atual.idTemplateEstrutural());
         TemplateVariavel variavel = travarVariavel(atual.idTemplateVariavel());
-        Modelo publicado = atual.publicar(estrutural, variavel, agora);
+        // campos dos dois templates, na mesma transação: a ambiguidade de nome é pré-condição da publicação (D5)
+        var idsDosTemplates = new HashSet<IdCampo>();
+        if (estrutural != null) {
+            idsDosTemplates.addAll(estrutural.idsCampos());
+        }
+        if (variavel != null) {
+            idsDosTemplates.addAll(variavel.idsCampos());
+        }
+        var camposDosTemplates = campos.buscarPorIds(idsDosTemplates);
+        List<String> nomesAmbiguos = NomesAmbiguos.de(estrutural, variavel, camposDosTemplates);
+        Modelo publicado = atual.publicar(estrutural, variavel, nomesAmbiguos, agora);
 
         if (estrutural != null && estrutural.situacao().editavel()) {
             estruturais.marcarPublicado(estrutural.idTemplate(), agora);

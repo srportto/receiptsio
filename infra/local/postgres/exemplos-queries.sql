@@ -171,5 +171,41 @@ SELECT extname, extversion, extnamespace::regnamespace AS schema
 
 SHOW shared_preload_libraries;
 
+-- ============================================================================
+-- 10. COMPROVANTES (schema comprovantes, v1.0.10): emissão e consulta
+-- Os comprovantes ficam em jsonb no próprio PostgreSQL (design D1), em schema dedicado.
+--   * valores: jsonb chaveado pelo nomeCampo do campo do template (D2);
+--   * indexadores: posição do indexador ("1" a "5") como chave e valor SEMPRE em texto (D3);
+--   * busca por indexador é contenção (indexadores @> '...'), atendida pelo índice GIN jsonb_path_ops.
+-- ============================================================================
+
+-- 10.1 Emissão: INSERT de um comprovante do modelo COMPPIX v2 (seed de v1.0.07).
+-- id_comprovante (uuidv7) e data_hora_emissao (now()) têm default; a FK exige que o par
+-- (id_modelo, versao) exista em catalogo.modelo.
+INSERT INTO comprovantes.comprovante (id_modelo, versao, valores, indexadores)
+VALUES (
+  'COMPPIX', 2,
+  -- valores chaveados pelo nomeCampo (D2); DECIMAL viaja como string, DATA_HORA em ISO 8601
+  '{"id_transacao": "E00000001", "chave_pix_recebedor": "fulano@exemplo.com", "data_hora_transacao": "2026-12-19T10:30:00Z", "cpf_pagador": "00000000000", "valor": "150.00", "status_liquidacao": "CONCLUIDA", "instituicao_pagador": "Banco X", "instituicao_recebedor": "Banco Y", "canal_pagamento": "INTERNET"}'::jsonb,
+  -- indexadores: posição 1 do Estrutura PIX v2 é id_transacao; valor sempre em texto (D3)
+  '{"1": "E00000001"}'::jsonb
+)
+RETURNING id_comprovante, data_hora_emissao;
+
+-- 10.2 Consulta por indexador: contenção na posição 1 (usa o índice GIN jsonb_path_ops)
+SELECT id_comprovante, id_modelo, versao, data_hora_emissao,
+       valores ->> 'valor' AS valor,
+       valores ->> 'instituicao_recebedor' AS instituicao_recebedor
+  FROM comprovantes.comprovante
+ WHERE indexadores @> '{"1": "E00000001"}'
+ ORDER BY data_hora_emissao DESC, id_comprovante DESC;
+
+-- 10.3 Consulta combinada: modelo específico + indexador (a FK garante que o par existe)
+SELECT id_comprovante, data_hora_emissao, indexadores ->> '2' AS indexador_2
+  FROM comprovantes.comprovante
+ WHERE id_modelo = 'COMPPIX' AND versao = 2
+   AND indexadores @> '{"1": "E00000001"}'
+ ORDER BY data_hora_emissao DESC, id_comprovante DESC;
+
 -- Tudo acima foi revertido: o banco continua exatamente como o seed deixou.
 ROLLBACK;

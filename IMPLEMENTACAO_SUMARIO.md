@@ -1,7 +1,7 @@
 # Sumário de Implementação: Catálogo de Modelos de Comprovante (PostgreSQL local)
 
 **Repositório:** receiptsio · **Banco:** PostgreSQL 18 em Docker (`infra/local/postgres`)
-**Estado:** ✅ catálogo implementado, corrigido e comprovado; API de consulta `gestao-comprovantesquery` (2026-11-22, auditada e arquivada em 2026-11-28); API de escrita `gestao-comprovantescommand` e migration `v1.0.08` (2026-11-28); clone, publicação e várias versões ativas com migration `v1.0.09` (2026-12-13)
+**Estado:** ✅ catálogo implementado, corrigido e comprovado; API de consulta `gestao-comprovantesquery` (2026-11-22, auditada e arquivada em 2026-11-28); API de escrita `gestao-comprovantescommand` e migration `v1.0.08` (2026-11-28); clone, publicação e várias versões ativas com migration `v1.0.09` (2026-12-13); emissão e consulta de comprovantes em JSONB com migration `v1.0.10` (2026-12-19); correção da emissão e da consulta na change `corrigir-emissao-consulta-comprovantes` (seção 7.5, 2026-12-19)
 
 Duas changes OpenSpec construíram o catálogo. A segunda existe porque a primeira foi arquivada com todas as tarefas marcadas, mas um banco que **não subia** (validação real em 2026-11-22).
 
@@ -17,7 +17,9 @@ A explicação do modelo e a aderência ao `docs/` estão em `infra/local/postgr
 ## 1. Estado atual do catálogo
 
 - **Schema `catalogo`:** `campo`, `template_estrutural`, `template_estrutural_campo`, `template_variavel`, `template_variavel_campo`, `modelo` e a view `vw_modelo_completo` (fonte de carga do cache).
-- **10 migrations** (`v1.0.00` … `v1.0.09`), aplicadas pelo entrypoint do Docker na primeira subida.
+- **11 migrations** (`v1.0.00` … `v1.0.10`), aplicadas pelo entrypoint do Docker na primeira subida.
+- **Schema `comprovantes` (`v1.0.10`):** tabela `comprovante` (JSONB `valores` e `indexadores`, id `uuidv7()` por padrão),
+  fora do schema `catalogo`, para emissão e consulta de comprovantes a partir de modelos `ATIVO`.
 - **Várias versões `ATIVO` por `idModelo` (`v1.0.09`):** o índice `uk_modelo_ativo` foi removido e `catalogo_escrita` ganhou `UPDATE (situacao)` nos templates (para a publicação marcá-los `PUBLICADO`).
 - **Situação do template (`v1.0.08`):** `RASCUNHO` | `PUBLICADO`, com backfill a partir dos modelos publicados; modelo `RASCUNHO` pode não ter templates (`ck_modelo_publicado_com_templates`); unicidade de `ordem` e `posicao_indexador` verificada no commit (`DEFERRABLE INITIALLY DEFERRED`); view com `LEFT JOIN`; tabela `chave_idempotencia`.
 - **Lock otimista:** coluna `data_version` (não `version`) em `campo`, `template_estrutural`, `template_variavel` e `modelo`.
@@ -275,11 +277,121 @@ referenciou o informado; a cópia de `Estrutura TED v1` criou um estrutural `RAS
 contrato não aceita `null`. Agora responde 400 apontando `descricao`, sem criar nada. Sem a propriedade, ou sem corpo, o clone
 continua herdando a descrição da origem.
 
+### 7.4 Emissão e consulta de comprovantes (change `emissao-consulta-comprovantes`, 2026-12-19)
+
+Primeira fatia de uso dos modelos: emitir um comprovante a partir de um modelo `ATIVO` e listar os emitidos por
+indexadores. Sem banco NoSQL novo: **JSONB no próprio PostgreSQL**, em schema dedicado (decisão do dono do produto,
+2026-12-19). Só APIs (sem telas no portal).
+
+- **Rotas:** `POST /comprovantes` na command (corpo `{idModelo, versao, valores}`, `Idempotency-Key`, 201 + `Location` +
+  `ComprovanteEmitido`; 404 modelo inexistente, 409 modelo não `ATIVO`, 422 mesma chave com corpo diferente) e
+  `GET /comprovantes` na query (filtros opcionais `indexador1`–`indexador5` por igualdade estrita de texto, `page`/`size`
+  padrão 20 máx. 100; itens autossuficientes com `valores` e `indexadores`; ordem fixa `data_hora_emissao` DESC com
+  desempate `id_comprovante` DESC em índice btree).
+- **Banco (`v1.0.10.-schema-comprovantes.sql`, aditiva):** schema `comprovantes`, tabela `comprovante` com `valores`
+  e `indexadores` em JSONB; `indexadores` desnormalizados no momento da emissão com a posição como chave (`"1"`…`"5"`),
+  índice GIN `jsonb_path_ops` para a contenção `@>` dos filtros; id com padrão `uuidv7()`. Sem `UPDATE`/`DELETE`:
+  escrita só por `INSERT` (role `catalogo_escrita`) e leitura por `SELECT` (role `catalogo_leitura`); nenhuma credencial nova.
+- **Forma dos valores na comunicação** (resolvido 2026-12-19): TEXTO/DECIMAL/UUID/DATA como string (DECIMAL como texto
+  exato, DATA como `aaaa-mm-dd`, UUID como RFC 4122), DATA_HORA como ISO 8601 com offset, INTEIRO e BOOLEANO como JSON
+  number/boolean. Limite único de corpo: 64 KB (decisão do dono do produto).
+- **Regras de negócio na aplicação, banco como rede** (D6): composição do modelo (campo pertence ao template,
+  obrigatórios presentes, tipo de dado válido) validada na command na mesma transação do `INSERT`; o banco só impõe o que
+  consegue (PK, idempotência, grants). A query não revalida nada: só lê o que foi gravado.
+- **Idempotência reaproveita `chave_idempotencia`** (D5): replay com a mesma chave e o mesmo corpo devolve o
+  `ComprovanteEmitido` original (byte a byte); corpo diferente → 422.
+- **Achados da implementação:** (1) a role de escrita não tem `SELECT` na tabela e o PostgreSQL 18 recusaria
+  `INSERT ... RETURNING` (42501): o adaptador lê `uuidv7()` (identificador) e `now()` (instante) do banco ANTES do
+  INSERT, na mesma transação — `now()` é estável dentro dela, então o lido é exatamente o que o
+  `data_hora_emissao DEFAULT now()` persiste; quem decide o instante continua sendo o banco;
+  (2) credencial recusada (SQLSTATE 28P01) é 500 genérico **sem** `Retry-After`, enquanto banco parado/esgotado é
+  503 **com** `Retry-After` — a distinção é pela classe 28 na cadeia de causas, mesmo quando a falha original vem
+  embrulhada em `CannotCreateTransactionException`; (3) o pool de teste de `ComprovantesApiTest` ficou limitado a
+  2 conexões para caber no `max_connections` do container.
+- **Provas (2026-12-19):** `mvn test` da command com 352 testes e da query com 296 testes, todos verdes (0 falhas,
+  erros ou ignorados). Ponta a ponta com banco, command (9081) e query (9080) de pé: emissão do COMPTED v1 do seed
+  (201 + `Location`, `indexadores` nas posições "1"–"5"), replay da mesma chave (201 byte a byte igual), filtro
+  `indexador1` na query devolvendo exatamente o comprovante emitido, campo fora da composição + obrigatório ausente
+  (400 com as duas ocorrências em `errors[]`), modelo inexistente (404), modelo não `ATIVO` (409), `size` inválido e
+  parâmetro desconhecido na query (400); `SELECT count(*) FROM comprovantes.comprovante` = 1. O CLI do Bruno não foi
+  executado (`npx` bloqueado no ambiente): o mesmo fluxo rodou por `curl`, com a saída registrada, e as coleções Bruno
+  novas (`4-emissao-comprovantes/` na command, `comprovantes/` na query) foram escritas para `bru run`.
+- **Auditoria (2026-12-19):** `java-revisor` (modo auditoria) APROVADO na primeira rodada, sem achados críticos nem importantes.
+  Um Menor documental (o exemplo de `size` no contrato da query difere da mensagem em runtime) ficou como débito e foi
+  corrigido na seção 7.5. Os seis riscos acumulados do briefing foram todos aceitos como está, com evidência (idempotência com replay byte a byte, pre-read de `uuidv7()`/`now()` na mesma transação, 404
+  genérico padrão, pool de teste documentado, `versao` validada e acumulada, controller artificial só de teste).
+
+### 7.5 Correções da emissão e da consulta (change `corrigir-emissao-consulta-comprovantes`, 2026-12-19)
+
+**O que estava errado.** A change 7.4 tinha 21/21 tarefas, 648 testes verdes e auditoria aprovada. Uma exploração,
+com as duas APIs contra um PostgreSQL descartável, mostrou que ela não cumpria a própria spec:
+
+- INTEIRO acima de 64 bits (`numero_lote: 9223372036854775808`) era gravado (201), e `GET /comprovantes` passava a
+  responder 500 em toda página com a linha. O comprovante é imutável: não havia como desfazer.
+- Valor fora do formato do `tipoDado` (`"abc"`, `""`, `"1,5"`, data sem fuso, UUID inválido) era gravado (201).
+- Modelo publicado com dois campos de mesmo nome e tipos diferentes: um campo apagava o outro em silêncio, e o
+  comprovante não aparecia em nenhum filtro.
+- Campo obrigatório TEXTO com `""` ou só com espaços era aceito.
+- U+0000 respondia 500 na emissão e na consulta por indexador; na emissão, surrogate sem par virava `?` sem aviso.
+- Erro de banco na emissão registrava trecho de `valores` (dado de comprovante) no log.
+- `?indexador2=a&indexador2=b` devolvia 200 vazio, porque os valores eram juntados com vírgula.
+- Codificação inválida na query string devolvia 500.
+- `npm run verificar:api` do portal falhava: os contratos tinham mudado e os tipos não foram regerados.
+- O verificador de privilégios aceitava `UPDATE`/`DELETE` concedidos, porque o cenário falhava por outra razão
+  (falta de `SELECT` para o `WHERE`).
+
+**Por que 648 testes verdes e a auditoria não pegaram.** Os testes enviavam só o tipo JSON errado (texto onde se
+espera número), nunca o tipo certo com conteúdo inválido. Nenhum teste da consulta lia valores nos extremos que a
+emissão aceitava. A auditoria aprovou o que os testes cobriam, e não havia entrada de borda contra o banco real.
+
+**O que muda em cada parte (conforme o design e os contratos).**
+
+- *Command (`gestao-comprovantescommand`):* regra de formato por `tipoDado` no domínio, com `switch` exaustivo;
+  campo obrigatório recusa vazio e em branco; U+0000 e surrogate sem par são recusados; nome ambíguo: a publicação
+  recusa com 422 (`templates.nomeCampo`) e a emissão responde 409 (`modelo-ambiguo`); erro de validação não grava a
+  `Idempotency-Key`; `logServerErrorDetail=false` na URL do datasource, para o detalhe do servidor não ir ao log (também na query).
+  Os `indexadores` da resposta saem em ordem de posição.
+- *Query (`gestao-comprovantesquery`):* a leitura deixa de converter número à mão e usa a desserialização do Jackson,
+  então nenhuma linha gravada derruba a listagem, inclusive as anteriores à correção. Filtros estritos: parâmetro
+  repetido, NUL em `indexadorN` e codificação inválida respondem 400.
+- *Portal (`gestao-comprovantesweb`):* só os tipos de `src/api/gerado/` regerados. Sem tela nova.
+- *Banco (`infra/local/postgres`):* `verificar-catalogo.sql` passa a falhar quando o privilégio existe, inclusive por
+  coluna. O rollback da v1.0.10 apaga as chaves de idempotência de `POST /comprovantes`; sem isso, um replay em até
+  24 h devolveria 201 para um comprovante apagado. Nenhuma mudança de esquema, role ou `.env`.
+- *Contrato:* `openapi.yaml` da command em 2.2.0 e da query em 1.2.1. Textos corrigidos: o `Location` do 201 aponta
+  para `GET /comprovantes/{id}`, rota que ainda não existe, e o exemplo da mensagem de `size` foi alinhado ao runtime.
+
+**Decisões (dono do produto, 2026-12-19).**
+
+- Faixa do `INTEIRO`: ±(2^53 − 1). Acima disso, o JavaScript do portal arredonda o número em silêncio. A faixa de 64
+  bits foi descartada.
+- `""` em campo opcional que não é `TEXTO` é recusado com 400. A ausência se expressa com `null` ou omitindo o campo.
+  Tratar `""` como `null` foi descartado.
+
+**Não resolvido nesta fatia.** Canonicalização dos indexadores (`10.5` e `10.50`, caixa do UUID); `GET /comprovantes/{id}`;
+comprovantes já gravados com dado inválido continuam no banco (a listagem os mostra). Removê-los exige superusuário e
+decisão do dono do produto.
+
+- **Provas (2026-12-19):** `mvn verify` com 429 testes na command e 312 na query, sem falha, erro ou teste ignorado;
+  portal com `verificar:api`, `typecheck` e 177 testes verdes. Ponta a ponta com os dois jars e um PostgreSQL
+  descartável: cada defeito acima passou a responder o previsto, e os exemplos do contrato, do README e os corpos das
+  coleções Bruno da emissão deram o status documentado (por script; o Bruno em si não foi executado). Depois do rollback e
+  da reaplicação da v1.0.10, a mesma `Idempotency-Key` emite um comprovante novo. O verificador do catálogo acusa
+  `UPDATE`, `DELETE` e `UPDATE` por coluna concedidos à role de escrita, e volta a passar quando são revogados.
+- **Auditoria (2026-12-19):** `java-revisor` (modo auditoria) APROVADO, sem achados críticos nem importantes, com a lista
+  cenário → teste. Menores em aberto: segundo de salto (`23:59:60Z`) é recusado em `DATA_HORA` e o contrato não diz; faltam
+  testes automatizados para `INTEIRO` em notação decimal ou exponencial (`1.0`, `1e400`) e para escape malformado na query
+  string (`%ZZ`), casos conferidos à mão com as APIs de pé (400 em todos).
+- **Instabilidade observada, causa não identificada:** `ErrosApiTest.lockRetido` falhou uma vez (503 em 1468 ms, com mínimo
+  esperado de 1900 ms) numa execução da suíte completa. Nas execuções seguintes, completas e isoladas, respondeu em
+  2043 a 2067 ms.
+
 ## 8. Próximos passos (fora de escopo)
 
 1. ~~**Publicação**~~ entregue na change `gestao-comprovantescommand-publicacao-clone` (seção 7.1). Pendente: `ATIVO ↔ INATIVO` (inativar uma versão) não tem rota.
 2. Carregador de cache (Redis/Valkey) com a role `catalogo_leitura`, lendo `vw_modelo_completo` só de versões publicadas.
-3. Emissão de comprovante (NoSQL) referenciando `(id_modelo, versao)`.
+3. ~~Emissão de comprovante (NoSQL) referenciando `(id_modelo, versao)`.~~ Entregue como JSONB no próprio PostgreSQL
+   (schema `comprovantes`) na change `emissao-consulta-comprovantes` (seção 7.4) — sem banco NoSQL novo (decisão do dono do produto).
 4. CI com os dois verificadores de banco e o `mvn verify` da query e da command (exige a imagem do banco construída).
 5. Pipeline das duas aplicações. (A listagem de campos e templates da query foi entregue na change
    `gestao-comprovantesquery-listagens`.)

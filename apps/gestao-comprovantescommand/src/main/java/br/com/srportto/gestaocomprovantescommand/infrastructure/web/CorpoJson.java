@@ -8,6 +8,7 @@ import br.com.srportto.gestaocomprovantescommand.domain.exception.EntradaInvalid
 import br.com.srportto.gestaocomprovantescommand.domain.model.Alteracao;
 import br.com.srportto.gestaocomprovantescommand.domain.model.validacao.ErroValidacao;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -120,6 +121,40 @@ final class CorpoJson {
             return null;
         }
         return valor.booleanValue();
+    }
+
+    /**
+     * Valores do comprovante (POST /comprovantes): objeto com cada campo como texto, número, true/false ou null —
+     * objeto ou lista dentro de um campo não é forma de valor na linha de comunicação (schema ValorComprovante).
+     * Ausente é recusa de formato; a composição do modelo (campo pertence, tipo, obrigatoriedade, indexador) fica com
+     * o domínio, que acumula os erros.
+     */
+    Map<String, Object> valores(String nome) {
+        JsonNode valor = objeto.get(nome);
+        if (valor == null || valor.isNull()) {
+            erro(nome, "é obrigatório");
+            return Map.of();
+        }
+        if (!valor.isObject()) {
+            erro(nome, "deve ser um objeto JSON de valores");
+            return Map.of();
+        }
+        var valores = new LinkedHashMap<String, Object>();
+        for (var entrada : valor.properties()) {
+            JsonNode item = entrada.getValue();
+            if (item.isNull()) {
+                valores.put(entrada.getKey(), null);
+            } else if (item.isString()) {
+                valores.put(entrada.getKey(), item.asString());
+            } else if (item.isBoolean()) {
+                valores.put(entrada.getKey(), item.booleanValue());
+            } else if (item.isNumber()) {
+                valores.put(entrada.getKey(), item.numberValue());
+            } else {
+                erro(nome + "." + entrada.getKey(), "deve ser texto, número, true/false ou null");
+            }
+        }
+        return valores;
     }
 
     /** Propriedade de merge patch: ausente = mantém; null = define nulo; texto = define o texto. */

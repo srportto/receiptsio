@@ -20,8 +20,9 @@ import org.testcontainers.containers.wait.strategy.Wait;
  * {@code infra/local/postgres/migrations}, aplicadas pelo entrypoint como no docker compose. Um único contêiner
  * por execução, compartilhado entre as classes de teste.
  *
- * <p>Os dados são os do seed (v1.0.07). Os testes só leem; quem precisar travar ou escrever usa
- * {@link #conexaoAdmin()}.
+ * <p>A pasta inteira de migrations é montada, da v1.0.00 à v1.0.10 (schema {@code comprovantes}, tabela dos
+ * comprovantes emitidos). Os dados do catálogo são os do seed (a partir da v1.0.07). A aplicação só lê; quem
+ * precisar preparar dados (por exemplo, emitir comprovantes de teste) ou travar tabelas usa {@link #conexaoAdmin()}.
  */
 public final class BancoDeTeste {
 

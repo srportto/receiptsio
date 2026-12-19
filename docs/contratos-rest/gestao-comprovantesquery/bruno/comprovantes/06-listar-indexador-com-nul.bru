@@ -1,0 +1,25 @@
+meta {
+  name: Listar com NUL em indexador2 (400)
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/comprovantes?indexador2=%00
+  body: none
+  auth: none
+}
+
+tests {
+  test("400 com errors apontando indexador2", function () {
+    expect(res.status).to.equal(400);
+    expect(res.headers["content-type"]).to.contain("application/problem+json");
+    expect(res.body.errors).to.be.an("array");
+    expect(res.body.errors.map(e => e.parametro)).to.include("indexador2");
+  });
+}
+
+docs {
+  Caractere nulo (%00) em indexador* responde 400. Antes, a consulta chegava ao PostgreSQL e
+  quebrava com 500. Filtro vazio ou só com espaços também é 400, mas aqui o valor é o NUL.
+}

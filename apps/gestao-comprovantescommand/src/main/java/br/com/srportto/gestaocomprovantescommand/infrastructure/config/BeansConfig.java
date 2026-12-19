@@ -9,10 +9,12 @@ import br.com.srportto.gestaocomprovantescommand.application.usecase.ClonarModel
 import br.com.srportto.gestaocomprovantescommand.application.usecase.CriarCampoService;
 import br.com.srportto.gestaocomprovantescommand.application.usecase.CriarModeloService;
 import br.com.srportto.gestaocomprovantescommand.application.usecase.CriarTemplateService;
+import br.com.srportto.gestaocomprovantescommand.application.usecase.EmitirComprovanteService;
 import br.com.srportto.gestaocomprovantescommand.application.usecase.PublicarModeloService;
 import br.com.srportto.gestaocomprovantescommand.application.usecase.SubstituirCamposTemplateEstruturalService;
 import br.com.srportto.gestaocomprovantescommand.application.usecase.SubstituirCamposTemplateVariavelService;
 import br.com.srportto.gestaocomprovantescommand.domain.model.campo.Campo;
+import br.com.srportto.gestaocomprovantescommand.domain.model.comprovante.Comprovante;
 import br.com.srportto.gestaocomprovantescommand.domain.model.modelo.Modelo;
 import br.com.srportto.gestaocomprovantescommand.domain.model.template.DetalheTemplate;
 import br.com.srportto.gestaocomprovantescommand.domain.model.template.TemplateEstrutural;
@@ -27,9 +29,11 @@ import br.com.srportto.gestaocomprovantescommand.domain.port.in.PublicarModeloUs
 import br.com.srportto.gestaocomprovantescommand.domain.port.in.CriarCampoUseCase;
 import br.com.srportto.gestaocomprovantescommand.domain.port.in.CriarModeloUseCase;
 import br.com.srportto.gestaocomprovantescommand.domain.port.in.CriarTemplateUseCase;
+import br.com.srportto.gestaocomprovantescommand.domain.port.in.EmitirComprovanteUseCase;
 import br.com.srportto.gestaocomprovantescommand.domain.port.in.SubstituirCamposTemplateUseCase;
 import br.com.srportto.gestaocomprovantescommand.domain.port.out.Campos;
 import br.com.srportto.gestaocomprovantescommand.domain.port.out.ChavesIdempotencia;
+import br.com.srportto.gestaocomprovantescommand.domain.port.out.Comprovantes;
 import br.com.srportto.gestaocomprovantescommand.domain.port.out.Modelos;
 import br.com.srportto.gestaocomprovantescommand.domain.port.out.RepresentacaoCriacao;
 import br.com.srportto.gestaocomprovantescommand.domain.port.out.TemplatesEstruturais;
@@ -107,9 +111,10 @@ public class BeansConfig {
     /** Publicação usa a mesma representação de modelo que a criação; o caso de uso troca o status para 200. */
     @Bean
     PublicarModeloUseCase publicarModeloUseCase(Transacao transacao, ChavesIdempotencia chaves, Modelos modelos,
-            TemplatesEstruturais estruturais, TemplatesVariaveis variaveis, Clock relogio,
+            TemplatesEstruturais estruturais, TemplatesVariaveis variaveis, Campos campos, Clock relogio,
             RepresentacaoCriacao<Modelo> representacao) {
-        return new PublicarModeloService(transacao, chaves, modelos, estruturais, variaveis, relogio, representacao);
+        return new PublicarModeloService(transacao, chaves, modelos, estruturais, variaveis, campos, relogio,
+                representacao);
     }
 
     @Bean
@@ -140,6 +145,15 @@ public class BeansConfig {
     ConsultarRecursoEditavelUseCase consultarRecursoEditavelUseCase(Transacao transacao, Campos campos,
             Modelos modelos, TemplatesEstruturais estruturais, TemplatesVariaveis variaveis) {
         return new ConsultarRecursoEditavelService(transacao, campos, modelos, estruturais, variaveis);
+    }
+
+    /** Emissão de comprovante: idempotência, pré-condições do modelo e INSERT na mesma transação (design D5/D8). */
+    @Bean
+    EmitirComprovanteUseCase emitirComprovanteUseCase(Transacao transacao, ChavesIdempotencia chaves,
+            Modelos modelos, TemplatesEstruturais estruturais, TemplatesVariaveis variaveis, Campos campos,
+            Comprovantes comprovantes, RepresentacaoCriacao<Comprovante> representacao) {
+        return new EmitirComprovanteService(transacao, chaves, modelos, estruturais, variaveis, campos,
+                comprovantes, representacao);
     }
 
     /** Limite do corpo de toda requisição (JSON incluso): acima dele, 413 antes do controller. */

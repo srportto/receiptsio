@@ -1,6 +1,8 @@
 package br.com.srportto.gestaocomprovantescommand.domain.model.idempotencia;
 
 import java.util.Collection;
+import java.util.Comparator;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
@@ -35,6 +37,12 @@ public interface CorpoCanonico {
             case CorpoCanonico corpo -> corpo.canonico();
             case Collection<?> itens -> itens.stream().map(CorpoCanonico::literal)
                     .collect(Collectors.joining(",", "[", "]"));
+            // mapas (ex.: valores do comprovante) com as chaves ordenadas: a mesma emissão em ordens diferentes
+            // de chaves gera o mesmo hash
+            case Map<?, ?> mapa -> mapa.entrySet().stream()
+                    .sorted(Comparator.comparing(entrada -> String.valueOf(entrada.getKey())))
+                    .map(entrada -> literal(entrada.getKey()) + ":" + literal(entrada.getValue()))
+                    .collect(Collectors.joining(",", "{", "}"));
             default -> '"' + valor.toString().replace("\\", "\\\\").replace("\"", "\\\"") + '"';
         };
     }

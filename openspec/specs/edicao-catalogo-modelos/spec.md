@@ -390,7 +390,7 @@ A versão de um modelo novo SHALL ser calculada pela aplicação: 1 para um `idM
 - **THEN** recebe 422 informando que as versões se esgotaram, e nada é criado
 
 ### Requirement: Publicar modelo
-`POST /modelos/{idModelo}/versoes/{versao}/publicacao`, sem corpo, com `If-Match` (o `ETag` do modelo) e `Idempotency-Key`, SHALL levar o modelo de `RASCUNHO` para `ATIVO` numa única transação e responder 200 com o modelo e o novo `ETag`. Antes de mudar o modelo, a publicação MUST marcar como `PUBLICADO` cada template referenciado que ainda esteja `RASCUNHO`, incrementando o `data_version` dele. Templates já `PUBLICADO` ficam como estão. A publicação MUST NOT alterar outras versões do mesmo `idModelo`. As pré-condições MUST ser verificadas pela aplicação, com os templates travados contra edição, e todas as violações MUST ser reportadas juntas em 422 com `errors[]`: template estrutural ausente (`idTemplateEstrutural`), template variável ausente (`idTemplateVariavel`) e template estrutural sem campo na posição de indexador 1 (`templateEstrutural.posicaoIndexador`). Modelo `ATIVO` ou `INATIVO` MUST responder 409. Modelo inexistente MUST responder 404. Uma rejeição pelo banco não antecipada (trigger de publicação) MUST responder 409.
+`POST /modelos/{idModelo}/versoes/{versao}/publicacao`, sem corpo, com `If-Match` (o `ETag` do modelo) e `Idempotency-Key`, SHALL levar o modelo de `RASCUNHO` para `ATIVO` numa única transação e responder 200 com o modelo e o novo `ETag`. Antes de mudar o modelo, a publicação MUST marcar como `PUBLICADO` cada template referenciado que ainda esteja `RASCUNHO`, incrementando o `data_version` dele. Templates já `PUBLICADO` ficam como estão. A publicação MUST NOT alterar outras versões do mesmo `idModelo`. As pré-condições MUST ser verificadas pela aplicação, com os templates travados contra edição, e todas as violações MUST ser reportadas juntas em 422 com `errors[]`: template estrutural ausente (`idTemplateEstrutural`), template variável ausente (`idTemplateVariavel`), template estrutural sem campo na posição de indexador 1 (`templateEstrutural.posicaoIndexador`) e dois campos diferentes com o mesmo `nomeCampo`, sem diferenciar maiúsculas de minúsculas, na união dos dois templates (`templates.nomeCampo`, com os nomes na mensagem). O mesmo campo presente nos dois templates MUST ser aceito. Modelo `ATIVO` ou `INATIVO` MUST responder 409. Modelo inexistente MUST responder 404. Uma rejeição pelo banco não antecipada (trigger de publicação) MUST responder 409.
 
 #### Scenario: Publicar com outra versão ativa
 - **WHEN** `COMPPIX` v2 está `ATIVO` e o cliente publica `COMPPIX` v4 (rascunho completo, com indexador 1) com o `ETag` atual
@@ -415,6 +415,14 @@ A versão de um modelo novo SHALL ser calculada pela aplicação: 1 para um `idM
 #### Scenario: Edição concorrente
 - **WHEN** uma requisição substitui os campos do template estrutural do rascunho enquanto outra o publica
 - **THEN** a publicação valida o template já com a edição confirmada, ou a edição é rejeitada (409 ou 412) depois da publicação; nunca ficam as duas confirmadas sem a validação ter visto a edição
+
+#### Scenario: Nomes de campo ambíguos
+- **WHEN** o cliente publica um rascunho com indexador 1 cujos templates têm dois campos `codigo`, um `TEXTO` e outro `INTEIRO`, no mesmo template ou um em cada
+- **THEN** recebe 422 com `errors[]` apontando `templates.nomeCampo` e nomeando `codigo`, e o modelo e os templates não mudam
+
+#### Scenario: Mesmo campo nos dois templates
+- **WHEN** o cliente publica um rascunho que tem o mesmo campo (mesmo `idCampo`) no template estrutural e no variável
+- **THEN** a publicação é aceita
 
 ### Requirement: Situação só muda pela publicação
 A `situacao` de modelo e de template SHALL mudar apenas pela rota de publicação. Nenhum corpo de requisição MUST aceitar `situacao`: ela é propriedade desconhecida (400). Template `PUBLICADO` só nasce pela publicação de um modelo, por backfill ou por carga fora da aplicação.

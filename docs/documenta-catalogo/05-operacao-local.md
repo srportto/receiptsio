@@ -130,13 +130,13 @@ Abra **http://localhost:5173** no navegador.
 
 Duas provas executáveis, ambas com código de saída lido (`0` = tudo certo).
 
-**🧪 Regras de dados (75 cenários, em transação revertida, nada é gravado):**
+**🧪 Regras de dados (109 cenários, em transação revertida, nada é gravado):**
 
 ```bash
 cd infra/local/postgres
 docker exec -i postgres18-receiptsio psql -v ON_ERROR_STOP=1 -U "$DB_USER_NAME" -d "$DB_NAME" < verificar-catalogo.sql
 echo "saída: $?"
-# esperado: "Cenários: 75  OK: 75  FALHA: 0", "VERIFICAÇÃO OK" e saída 0
+# esperado: "Cenários: 109  OK: 109  FALHA: 0", "VERIFICAÇÃO OK" e saída 0
 ```
 
 **🔁 Concorrência (publicar × editar, duas sessões reais, ~10 s):**

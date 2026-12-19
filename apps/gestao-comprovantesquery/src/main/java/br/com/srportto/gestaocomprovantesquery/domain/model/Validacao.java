@@ -48,6 +48,38 @@ final class Validacao {
         return texto.chars().anyMatch(Character::isISOControl);
     }
 
+    /**
+     * Filtro de indexador (posição 1 a 5): ausente (null) não restringe aquela posição; presente e vazio (ou só
+     * espaços) é erro, pois um filtro vazio quase sempre é engano do cliente. O valor é usado como veio: a
+     * comparação é igualdade estrita de texto (diferença de maiúsculas/minúsculas conta).
+     */
+    String indexador(int posicao, String valor) {
+        if (valor == null) {
+            return null;
+        }
+        if (valor.isBlank()) {
+            erros.add(new ErroParametro("indexador" + posicao, "não pode ser vazio"));
+            return null;
+        }
+        // O PostgreSQL não guarda U+0000 (o jsonb recusa): o filtro com NUL nunca casaria, então é erro do cliente.
+        // Outros caracteres de controle (ex.: quebra de linha) são texto legítimo e a emissão também os aceita.
+        if (valor.indexOf('\u0000') >= 0) {
+            erros.add(new ErroParametro("indexador" + posicao, "não pode conter o caractere nulo"));
+            return null;
+        }
+        return valor;
+    }
+
+    /** Parâmetro de consulta informado mais de uma vez: a requisição é ambígua, então o valor juntado não é validado. */
+    void repetido(String nome) {
+        erros.add(new ErroParametro(nome, "não pode ser repetido"));
+    }
+
+    /** Parâmetro de consulta fora do contrato (entrada estrita: nada é ignorado em silêncio). */
+    void desconhecido(String nome) {
+        erros.add(new ErroParametro(nome, "parâmetro de consulta desconhecido"));
+    }
+
     /** Opcional: ausente ou em branco vale null. */
     TipoDado tipoDado(String valor) {
         if (ausente(valor)) {

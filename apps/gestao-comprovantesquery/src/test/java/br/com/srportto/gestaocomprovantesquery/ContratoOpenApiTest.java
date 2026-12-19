@@ -96,8 +96,37 @@ class ContratoOpenApiTest {
     @DisplayName("ProblemDetails com errors[] cumpre o contrato; sem status é rejeitado")
     void problemDetails() {
         var valido = "{\"type\":\"about:blank\",\"title\":\"Requisição inválida\",\"status\":400,"
-                + "\"errors\":[{\"parametro\":\"size\",\"mensagem\":\"deve ser no máximo 100\"}]}";
+                + "\"errors\":[{\"parametro\":\"size\",\"mensagem\":\"deve ser um inteiro de 1 a 100\"}]}";
         assertEquals(List.of(), ContratoOpenApi.validar("ProblemDetails", valido));
         assertFalse(ContratoOpenApi.validar("ProblemDetails", "{\"type\":\"about:blank\",\"title\":\"x\"}").isEmpty());
+    }
+
+    private static final String COMPROVANTE = "{\"idComprovante\":\"019ac9a0-8c2f-7a1b-9d4e-2f6a1b3c5d70\","
+            + "\"idModelo\":\"COMPPIX\",\"versao\":2,"
+            + "\"indexadores\":{\"1\":\"019ac9a0-7b1e-7c3d-9f00-0000000000e1\"},"
+            + "\"valores\":{\"id_transacao\":\"019ac9a0-7b1e-7c3d-9f00-0000000000e1\",\"valor\":\"150.00\"},"
+            + "\"dataHoraEmissao\":\"2026-12-19T14:30:05-03:00\"}";
+
+    @Test
+    @DisplayName("Página de comprovantes passa; página vazia (filtro sem correspondência) também cumpre")
+    void paginaComprovantes() {
+        assertEquals(List.of(), ContratoOpenApi.validar("PaginaComprovantes", pagina(COMPROVANTE)));
+        var vazia = "{\"items\":[],\"pagination\":{\"page\":2,\"size\":20,\"totalElements\":0,\"totalPages\":0}}";
+        assertEquals(List.of(), ContratoOpenApi.validar("PaginaComprovantes", vazia));
+    }
+
+    @Test
+    @DisplayName("ComprovanteResumo exige campos obrigatórios e valor de indexador em texto")
+    void comprovanteResumoEstrito() {
+        // Campo obrigatório faltando é rejeitado, como nas demais listagens
+        assertFalse(ContratoOpenApi.validar("ComprovanteResumo",
+                COMPROVANTE.replace("\"versao\":2,", "")).isEmpty());
+        // Valor de indexador é texto: inteiro não passa na igualdade estrita
+        assertFalse(ContratoOpenApi.validar("ComprovanteResumo",
+                COMPROVANTE.replace("\"1\":\"019ac9a0-7b1e-7c3d-9f00-0000000000e1\"", "\"1\":1")).isEmpty());
+        // dataHoraEmissao é verificado como date-time (format ativo no validador)
+        var erros = ContratoOpenApi.validar("ComprovanteResumo",
+                COMPROVANTE.replace("2026-12-19T14:30:05-03:00", "19/12/2026"));
+        assertTrue(erros.stream().anyMatch(e -> e.contains("date-time")), erros.toString());
     }
 }

@@ -30,7 +30,7 @@ flowchart LR
     P["🖥️ Portal web<br/>gestao-comprovantesweb<br/>:5173"]
     Q["📖 API de leitura<br/>gestao-comprovantesquery<br/>:9080"]
     C["✍️ API de escrita<br/>gestao-comprovantescommand<br/>:9081"]
-    DB[("🐘 PostgreSQL 18<br/>schema catalogo<br/>:5432")]
+    DB[("🐘 PostgreSQL 18<br/>schemas catalogo + comprovantes<br/>:5432")]
 
     U -->|"navega e edita no navegador"| P
     P -->|"/api/query"| Q
@@ -38,11 +38,11 @@ flowchart LR
     Q -->|"role catalogo_leitura 🔐<br/>só SELECT"| DB
     C -->|"role catalogo_escrita 🔐<br/>SELECT, INSERT, DELETE, UPDATE por coluna"| DB
 
-    F["🚧 Previsto<br/>cache de leitura,<br/>emissão de comprovante (NoSQL)"]
+    F["🚧 Previsto<br/>cache de leitura"]
     DB -. "futuro: carregador<br/>com catalogo_leitura" .-> F
 ```
 
-**Em uma frase:** o portal é a única tela; ele lê pela API de leitura e escreve pela API de escrita; as duas APIs conversam com o mesmo banco, cada uma com a sua credencial.
+**Em uma frase:** o portal é a única tela; ele lê pela API de leitura e escreve pela API de escrita; as duas APIs conversam com o mesmo banco, cada uma com a sua credencial. O banco tem dois schemas: `catalogo` (definição dos modelos) e `comprovantes` (documentos `jsonb` emitidos, desde a v1.0.10 — **não há banco NoSQL**).
 
 ---
 
@@ -268,8 +268,8 @@ flowchart LR
     DOCS --> D1["📑 contratos-rest/<br/>openapi.yaml + Bruno"]
     DOCS --> D2["📚 documenta-catalogo/<br/>esta pasta"]
 
-    INFRA --> I1["🧱 migrations/ v1.0.00 → v1.0.09"]
-    INFRA --> I2["✅ verificar-catalogo.sql<br/>75 cenários"]
+    INFRA --> I1["🧱 migrations/ v1.0.00 → v1.0.10"]
+    INFRA --> I2["✅ verificar-catalogo.sql<br/>109 cenários"]
     INFRA --> I3["🔁 verificar-concorrencia.sh"]
 
     OPSX --> O1["📜 specs/ — comportamento esperado"]
@@ -284,7 +284,7 @@ Para não confundir ninguém com o que está no repositório mas não roda:
 | Item | Situação |
 |---|---|
 | 🚧 Carregador de cache (Redis/Valkey) | previsto nos próximos passos; usa a role `catalogo_leitura` |
-| 🚧 Emissão de comprovante (NoSQL) | previsto; referenciará `(id_modelo, versao)` |
+| 🚧 Emissão/consulta de comprovante na aplicação | o banco já existe (schema `comprovantes`, jsonb no próprio PostgreSQL — **não é NoSQL**, v1.0.10); falta a aplicação Java |
 | 🚧 AWS local (Floci em `localhost:4566`) | citado em `openspec/config.yaml`; **não há código que o use hoje** |
 | 🚧 Compose unificado na raiz | o `.env.example` menciona, mas **não existe** `docker-compose` na raiz: o compose atual é só o de `infra/local/postgres/` |
 | 🚧 Dockerfile da command em orquestração | o `Dockerfile` existe, mas a command não está no compose local; roda com `mvn` |

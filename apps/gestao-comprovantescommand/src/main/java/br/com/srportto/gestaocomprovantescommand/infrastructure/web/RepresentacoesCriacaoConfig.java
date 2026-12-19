@@ -1,6 +1,7 @@
 package br.com.srportto.gestaocomprovantescommand.infrastructure.web;
 
 import br.com.srportto.gestaocomprovantescommand.domain.model.campo.Campo;
+import br.com.srportto.gestaocomprovantescommand.domain.model.comprovante.Comprovante;
 import br.com.srportto.gestaocomprovantescommand.domain.model.idempotencia.RespostaCriacao;
 import br.com.srportto.gestaocomprovantescommand.domain.model.modelo.Modelo;
 import br.com.srportto.gestaocomprovantescommand.domain.model.template.DetalheTemplate;
@@ -32,6 +33,13 @@ class RepresentacoesCriacaoConfig {
         return modelo -> new RespostaCriacao(CRIADO, "/modelos/" + modelo.chave().idModelo() + "/versoes/"
                 + modelo.chave().versao().valor(), Cabecalhos.etag(modelo.versaoControle()),
                 json.writeValueAsString(Representacoes.ModeloJson.de(modelo)));
+    }
+
+    @Bean
+    RepresentacaoCriacao<Comprovante> representacaoComprovante(JsonMapper json) {
+        // comprovante é imutável e não tem alteração na API: o contrato não traz ETag para ele
+        return comprovante -> new RespostaCriacao(CRIADO, "/comprovantes/" + comprovante.idComprovante(), null,
+                json.writeValueAsString(Representacoes.ComprovanteEmitidoJson.de(comprovante)));
     }
 
     /** Vazio (sem origem) ou com os campos copiados: o detalhe traz os campos referenciados, com nome e tipo. */

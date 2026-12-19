@@ -4,6 +4,8 @@ import br.com.srportto.gestaocomprovantesquery.domain.exception.CatalogoIndispon
 import br.com.srportto.gestaocomprovantesquery.domain.exception.ModeloNaoEncontradoException;
 import br.com.srportto.gestaocomprovantesquery.domain.exception.ParametrosInvalidosException;
 import br.com.srportto.gestaocomprovantesquery.domain.exception.TemplateNaoEncontradoException;
+import java.nio.charset.CharacterCodingException;
+import org.apache.tomcat.util.http.InvalidParameterException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.NestedExceptionUtils;
@@ -35,6 +37,22 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         var problema = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, erro.getMessage());
         problema.setTitle("Requisição inválida");
         problema.setProperty("errors", erro.erros());
+        return problema;
+    }
+
+    /**
+     * O Tomcat lança esta exceção ao ler os parâmetros da query: codificação inválida (causa
+     * {@link CharacterCodingException}) ou excesso de parâmetros. O erro é do cliente, então é 400 sem ERROR no log.
+     * O texto da exceção pode trazer o valor do parâmetro, por isso não vai para o log.
+     */
+    @ExceptionHandler(InvalidParameterException.class)
+    public ProblemDetail parametrosIlegiveis(InvalidParameterException erro) {
+        LOG.debug("Parâmetros de consulta recusados pelo container (400)");
+        String detalhe = erro.getCause() instanceof CharacterCodingException
+                ? "A codificação dos parâmetros de consulta é inválida (esperado UTF-8)."
+                : "Os parâmetros da requisição não puderam ser lidos.";
+        var problema = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, detalhe);
+        problema.setTitle("Requisição inválida");
         return problema;
     }
 

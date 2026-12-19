@@ -2,6 +2,8 @@ package br.com.srportto.gestaocomprovantescommand.application.usecase;
 
 import br.com.srportto.gestaocomprovantescommand.domain.model.campo.Campo;
 import br.com.srportto.gestaocomprovantescommand.domain.model.campo.NovoCampo;
+import br.com.srportto.gestaocomprovantescommand.domain.model.comprovante.Comprovante;
+import br.com.srportto.gestaocomprovantescommand.domain.model.comprovante.NovoComprovante;
 import br.com.srportto.gestaocomprovantescommand.domain.model.idempotencia.ChaveIdempotencia;
 import br.com.srportto.gestaocomprovantescommand.domain.model.idempotencia.ReservaChave;
 import br.com.srportto.gestaocomprovantescommand.domain.model.idempotencia.RespostaCriacao;
@@ -26,6 +28,7 @@ import br.com.srportto.gestaocomprovantescommand.domain.model.valor.TipoDado;
 import br.com.srportto.gestaocomprovantescommand.domain.model.valor.Versao;
 import br.com.srportto.gestaocomprovantescommand.domain.port.out.Campos;
 import br.com.srportto.gestaocomprovantescommand.domain.port.out.ChavesIdempotencia;
+import br.com.srportto.gestaocomprovantescommand.domain.port.out.Comprovantes;
 import br.com.srportto.gestaocomprovantescommand.domain.port.out.Modelos;
 import br.com.srportto.gestaocomprovantescommand.domain.port.out.TemplatesEstruturais;
 import br.com.srportto.gestaocomprovantescommand.domain.port.out.TemplatesVariaveis;
@@ -60,8 +63,9 @@ final class PortasEmMemoria {
     final EstruturaisEmMemoria estruturais = new EstruturaisEmMemoria();
     final VariaveisEmMemoria variaveis = new VariaveisEmMemoria();
     final ChavesEmMemoria chaves = new ChavesEmMemoria();
+    final ComprovantesEmMemoria comprovantes = new ComprovantesEmMemoria();
     final TransacaoEmMemoria transacao =
-            new TransacaoEmMemoria(List.of(campos, modelos, estruturais, variaveis, chaves));
+            new TransacaoEmMemoria(List.of(campos, modelos, estruturais, variaveis, chaves, comprovantes));
 
     // ------------------------------------------------------------ representações (simulam a borda web)
 
@@ -83,6 +87,13 @@ final class PortasEmMemoria {
     static RespostaCriacao representar(TemplateVariavel template) {
         return new RespostaCriacao(201, "/templates-variaveis/" + template.idTemplate(),
                 "\"" + template.versaoControle() + "\"", "{\"idTemplate\":\"" + template.idTemplate() + "\"}");
+    }
+
+    static RespostaCriacao representar(Comprovante comprovante) {
+        var chave = comprovante.chave();
+        return new RespostaCriacao(201, "/comprovantes/" + comprovante.idComprovante(), null,
+                "{\"idComprovante\":\"" + comprovante.idComprovante() + "\",\"idModelo\":\""
+                        + chave.idModelo().valor() + "\",\"versao\":" + chave.versao().valor() + "}");
     }
 
     // ------------------------------------------------------------ infraestrutura das tabelas
@@ -382,6 +393,20 @@ final class PortasEmMemoria {
         @Override
         public void gravarResposta(ChaveIdempotencia chave, RespostaCriacao resposta) {
             linhas.put(chave, new Linha(linhas.get(chave).hashCorpo(), resposta));
+        }
+    }
+
+    // ------------------------------------------------------------ comprovantes
+
+    /** Tabela de comprovantes gravados: o id e o instante são gerados aqui como o banco gera (uuidv7() e now()). */
+    static final class ComprovantesEmMemoria extends Tabela<UUID, Comprovante> implements Comprovantes {
+
+        @Override
+        public Comprovante gravar(NovoComprovante novo) {
+            var comprovante = new Comprovante(UUID.randomUUID(), novo.chave(), novo.valores(), novo.indexadores(),
+                    AGORA);
+            linhas.put(comprovante.idComprovante(), comprovante);
+            return comprovante;
         }
     }
 

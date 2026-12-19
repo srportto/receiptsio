@@ -16,7 +16,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * Garantias estáticas (tarefa 7.4): sem springdoc, io.swagger nem Spring Security no classpath nem no código; nenhuma
+ * Garantias estáticas (tarefa 7.3): sem springdoc, io.swagger nem Spring Security no classpath nem no código; nenhuma
  * rota escreve {@code situacao} (a coluna só entra no INSERT, sempre RASCUNHO).
  */
 class GarantiasEstaticasTest {

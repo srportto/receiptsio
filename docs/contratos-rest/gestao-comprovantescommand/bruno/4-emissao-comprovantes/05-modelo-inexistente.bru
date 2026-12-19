@@ -1,0 +1,34 @@
+meta {
+  name: Modelo inexistente (404)
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/comprovantes
+  body: json
+  auth: none
+}
+
+headers {
+  Idempotency-Key: inexistente-{{sufixoEmissao}}
+}
+
+body:json {
+  {
+    "idModelo": "COMPX",
+    "versao": 1,
+    "valores": {}
+  }
+}
+
+tests {
+  test("404 Problem Details", function () {
+    expect(res.status).to.equal(404);
+    expect(res.headers["content-type"]).to.contain("application/problem+json");
+  });
+}
+
+docs {
+  O par (idModelo, versao) não existe no catálogo: 404 antes de qualquer validação de valores.
+}

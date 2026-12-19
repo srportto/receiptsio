@@ -965,6 +965,164 @@ BEGIN
 END; $s$);
 
 -- ============================================================================
+-- GRUPO 12: COMPROVANTES (v1.0.10: schema comprovantes, imutabilidade por
+--           privilégio, FK ao modelo, CHECKs de objeto nos jsonb, índices)
+-- ============================================================================
+
+SELECT pg_temp.esperar_sucesso('Comprovantes: escrita insere com modelo válido',
+$s$ DECLARE t UUID; v UUID; n INT;
+BEGIN
+  -- Modelo de referência criado como superusuário (helper do script)
+  t := pg_temp.te_com_idx('VER te comp'); v := pg_temp.tv('VER tv comp');
+  PERFORM pg_temp.md('VER_COMP', 1, 'ATIVO', t, v);
+  -- A partir daqui, só o que a escrita pode fazer: INSERT (nada de SELECT/UPDATE/DELETE).
+  -- O INSERT sem id_comprovante nem data_hora_emissao só funciona se os defaults existirem.
+  SET LOCAL ROLE catalogo_escrita;
+  INSERT INTO comprovantes.comprovante (id_modelo, versao, valores, indexadores)
+  VALUES ('VER_COMP', 1, '{"valor": "10.00"}', '{"1": "VER123"}');
+  GET DIAGNOSTICS n = ROW_COUNT;
+  IF n <> 1 THEN RAISE EXCEPTION 'linhas inseridas = %', n; END IF;
+END; $s$);
+
+SELECT pg_temp.esperar_sucesso('Comprovantes: defaults de id (uuidv7) e data_hora_emissao (now)',
+$s$ DECLARE id UUID; dh TIMESTAMPTZ; t UUID; v UUID;
+BEGIN
+  -- Cenários são isolados: o modelo do cenário anterior não existe mais; recria o de referência
+  t := pg_temp.te_com_idx('VER te def'); v := pg_temp.tv('VER tv def');
+  PERFORM pg_temp.md('VER_COMP', 1, 'ATIVO', t, v);
+  INSERT INTO comprovantes.comprovante (id_modelo, versao, valores, indexadores)
+  VALUES ('VER_COMP', 1, '{}', '{}')
+  RETURNING id_comprovante, data_hora_emissao INTO id, dh;
+  IF id IS NULL THEN RAISE EXCEPTION 'id_comprovante nulo'; END IF;
+  IF substring(id::text, 15, 1) <> '7' THEN
+    RAISE EXCEPTION 'id não é uuidv7 (nibble de versão = %)', substring(id::text, 15, 1);
+  END IF;
+  IF dh IS NULL THEN RAISE EXCEPTION 'data_hora_emissao nula'; END IF;
+END; $s$);
+
+-- Sem WHERE de propósito: a escrita não tem SELECT, então um WHERE que lê colunas
+-- geraria 42501 mesmo com UPDATE/DELETE concedido, e o cenário passaria por engano.
+-- Sem WHERE, o 42501 só pode vir da falta do privilégio de UPDATE/DELETE. Se o
+-- privilégio for concedido, o comando roda (tabela vazia ou não) e o cenário falha.
+-- O efeito é desfeito pela subtransação do helper esperar_erro, e o script termina em ROLLBACK.
+SELECT pg_temp.esperar_erro('Comprovantes: escrita tenta UPDATE',
+$s$ BEGIN
+  SET LOCAL ROLE catalogo_escrita;
+  UPDATE comprovantes.comprovante SET valores = '{}';
+END; $s$, '42501');
+
+SELECT pg_temp.esperar_erro('Comprovantes: escrita tenta DELETE',
+$s$ BEGIN
+  SET LOCAL ROLE catalogo_escrita;
+  DELETE FROM comprovantes.comprovante;
+END; $s$, '42501');
+
+SELECT pg_temp.esperar_erro('Comprovantes: escrita tenta SELECT',
+$s$ BEGIN
+  SET LOCAL ROLE catalogo_escrita;
+  PERFORM 1 FROM comprovantes.comprovante LIMIT 1;
+END; $s$, '42501');
+
+SELECT pg_temp.esperar_erro('Comprovantes: leitura tenta INSERT',
+$s$ BEGIN
+  SET LOCAL ROLE catalogo_leitura;
+  INSERT INTO comprovantes.comprovante (id_modelo, versao, valores, indexadores)
+  VALUES ('VER_COMP', 1, '{}', '{}');
+END; $s$, '42501');
+
+SELECT pg_temp.esperar_sucesso('Comprovantes: leitura consulta por contenção de indexador',
+$s$ DECLARE n INT; t UUID; v UUID;
+BEGIN
+  -- Cenários são isolados: o modelo do cenário anterior não existe mais; recria o de referência.
+  -- te_com_idx: sem indexador na posição 1 a publicação do modelo barra com 23514 (regra do GRUPO 8).
+  t := pg_temp.te_com_idx('VER te cont'); v := pg_temp.tv('VER tv cont');
+  PERFORM pg_temp.md('VER_COMP', 1, 'ATIVO', t, v);
+  INSERT INTO comprovantes.comprovante (id_modelo, versao, valores, indexadores)
+  VALUES ('VER_COMP', 1, '{"valor": "10.00"}', '{"1": "VER123"}');
+  INSERT INTO comprovantes.comprovante (id_modelo, versao, valores, indexadores)
+  VALUES ('VER_COMP', 1, '{"valor": "20.00"}', '{"1": "OUTRO"}');
+  SET LOCAL ROLE catalogo_leitura;
+  SELECT count(*) INTO n FROM comprovantes.comprovante WHERE indexadores @> '{"1": "VER123"}';
+  IF n <> 1 THEN RAISE EXCEPTION 'contenção devolveu % linha(s) (esperado 1)', n; END IF;
+END; $s$);
+
+SELECT pg_temp.esperar_erro('Comprovantes: FK barra par (id_modelo, versao) inexistente',
+$s$ BEGIN
+  INSERT INTO comprovantes.comprovante (id_modelo, versao, valores, indexadores)
+  VALUES ('VER_NAO', 99, '{}', '{}');
+END; $s$, '23503');
+
+SELECT pg_temp.esperar_erro('Comprovantes: CHECK barra valores que não é objeto',
+$s$ DECLARE t UUID; v UUID;
+BEGIN
+  -- te_com_idx: sem indexador 1 a publicação barra com 23514 ANTES do CHECK pretendido
+  t := pg_temp.te_com_idx('VER te ckv'); v := pg_temp.tv('VER tv ckv');
+  PERFORM pg_temp.md('VER_CKV', 1, 'ATIVO', t, v);
+  INSERT INTO comprovantes.comprovante (id_modelo, versao, valores, indexadores)
+  VALUES ('VER_CKV', 1, '["nao-objeto"]', '{}');
+END; $s$, '23514');
+
+SELECT pg_temp.esperar_erro('Comprovantes: CHECK barra indexadores que não é objeto',
+$s$ DECLARE t UUID; v UUID;
+BEGIN
+  -- te_com_idx: sem indexador 1 a publicação barra com 23514 ANTES do CHECK pretendido
+  t := pg_temp.te_com_idx('VER te cki'); v := pg_temp.tv('VER tv cki');
+  PERFORM pg_temp.md('VER_CKI', 1, 'ATIVO', t, v);
+  INSERT INTO comprovantes.comprovante (id_modelo, versao, valores, indexadores)
+  VALUES ('VER_CKI', 1, '{}', '"nao-objeto"');
+END; $s$, '23514');
+
+SELECT pg_temp.esperar_sucesso('Comprovantes: privilégios D4 (escrita só INSERT, leitura só SELECT)',
+$s$ BEGIN
+  IF NOT has_table_privilege('catalogo_escrita', 'comprovantes.comprovante', 'INSERT') THEN
+    RAISE EXCEPTION 'escrita sem INSERT em comprovante';
+  END IF;
+  IF has_table_privilege('catalogo_escrita', 'comprovantes.comprovante', 'SELECT')
+     OR has_table_privilege('catalogo_escrita', 'comprovantes.comprovante', 'UPDATE')
+     OR has_table_privilege('catalogo_escrita', 'comprovantes.comprovante', 'DELETE') THEN
+    RAISE EXCEPTION 'escrita com privilégio além de INSERT';
+  END IF;
+  IF NOT has_table_privilege('catalogo_leitura', 'comprovantes.comprovante', 'SELECT') THEN
+    RAISE EXCEPTION 'leitura sem SELECT em comprovante';
+  END IF;
+  IF has_table_privilege('catalogo_leitura', 'comprovantes.comprovante', 'INSERT')
+     OR has_table_privilege('catalogo_leitura', 'comprovantes.comprovante', 'UPDATE')
+     OR has_table_privilege('catalogo_leitura', 'comprovantes.comprovante', 'DELETE') THEN
+    RAISE EXCEPTION 'leitura com privilégio além de SELECT';
+  END IF;
+  -- TRUNCATE também é privilégio de tabela (não aparece em INSERT/UPDATE/DELETE): confere nas duas roles
+  IF has_table_privilege('catalogo_escrita', 'comprovantes.comprovante', 'TRUNCATE')
+     OR has_table_privilege('catalogo_leitura', 'comprovantes.comprovante', 'TRUNCATE') THEN
+    RAISE EXCEPTION 'TRUNCATE concedido em comprovante';
+  END IF;
+  -- Privilégio por coluna: GRANT UPDATE (coluna) não aparece em has_table_privilege,
+  -- por isso confere-se has_any_column_privilege. Escrita não lê nem altera colunas; leitura não escreve.
+  IF has_any_column_privilege('catalogo_escrita', 'comprovantes.comprovante', 'UPDATE')
+     OR has_any_column_privilege('catalogo_escrita', 'comprovantes.comprovante', 'SELECT') THEN
+    RAISE EXCEPTION 'escrita com privilégio de coluna em UPDATE ou SELECT';
+  END IF;
+  IF has_any_column_privilege('catalogo_leitura', 'comprovantes.comprovante', 'INSERT')
+     OR has_any_column_privilege('catalogo_leitura', 'comprovantes.comprovante', 'UPDATE') THEN
+    RAISE EXCEPTION 'leitura com privilégio de coluna em INSERT ou UPDATE';
+  END IF;
+END; $s$);
+
+SELECT pg_temp.esperar_sucesso('Comprovantes: índices D10/D3 (GIN jsonb_path_ops e btree de listagem)',
+$s$ DECLARE d1 TEXT; d2 TEXT;
+BEGIN
+  SELECT indexdef INTO d1 FROM pg_indexes
+   WHERE schemaname = 'comprovantes' AND indexname = 'ix_comprovante_indexadores_gin';
+  IF d1 IS NULL OR d1 NOT LIKE '%gin%' OR d1 NOT LIKE '%jsonb_path_ops%' THEN
+    RAISE EXCEPTION 'índice GIN jsonb_path_ops ausente: %', d1;
+  END IF;
+  SELECT indexdef INTO d2 FROM pg_indexes
+   WHERE schemaname = 'comprovantes' AND indexname = 'ix_comprovante_emissao_desc';
+  IF d2 IS NULL OR d2 NOT LIKE '%data_hora_emissao DESC%' OR d2 NOT LIKE '%id_comprovante DESC%' THEN
+    RAISE EXCEPTION 'índice de listagem ausente: %', d2;
+  END IF;
+END; $s$);
+
+-- ============================================================================
 -- RESULTADO FINAL
 -- ============================================================================
 

@@ -7,7 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.nio.charset.CharacterCodingException;
 import org.apache.catalina.connector.ClientAbortException;
+import org.apache.tomcat.util.http.InvalidParameterException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -28,6 +30,25 @@ class ApiExceptionHandlerTest {
         assertNull(handler.inesperado(new AsyncRequestNotUsableException("Response not usable after response errors.")));
         assertFalse(saida.getAll().contains("ERROR"), saida.getAll());
         assertFalse(saida.getAll().contains("Falha inesperada"), saida.getAll());
+    }
+
+    @Test
+    @DisplayName("Codificação inválida na query: 400 com o detalhe de UTF-8, sem ERROR no log")
+    void codificacaoInvalida(CapturedOutput saida) {
+        var resposta = handler.parametrosIlegiveis(new InvalidParameterException("falha de decodificação",
+                new CharacterCodingException()));
+        assertEquals(400, resposta.getStatus());
+        assertEquals("A codificação dos parâmetros de consulta é inválida (esperado UTF-8).", resposta.getDetail());
+        assertFalse(saida.getAll().contains("ERROR"), saida.getAll());
+    }
+
+    @Test
+    @DisplayName("Outra recusa do container (ex.: excesso de parâmetros): 400 com detalhe genérico, sem falar em UTF-8")
+    void outraRecusaDoContainer(CapturedOutput saida) {
+        var resposta = handler.parametrosIlegiveis(new InvalidParameterException("More than the maximum number"));
+        assertEquals(400, resposta.getStatus());
+        assertEquals("Os parâmetros da requisição não puderam ser lidos.", resposta.getDetail());
+        assertFalse(saida.getAll().contains("ERROR"), saida.getAll());
     }
 
     @Test

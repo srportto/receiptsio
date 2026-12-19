@@ -1,0 +1,32 @@
+meta {
+  name: Listar comprovantes (sem filtro)
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/comprovantes
+  body: none
+  auth: none
+}
+
+params:query {
+  ~indexador1: 019ac9a0-7b1e-7c3d-8e4f-0000000000a1
+  ~page: 1
+  ~size: 20
+}
+
+tests {
+  test("200 com items e pagination", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.items).to.be.an("array");
+    expect(res.body.pagination).to.have.all.keys("page", "size", "totalElements", "totalPages");
+  });
+}
+
+docs {
+  Sem filtro lista os comprovantes emitidos (ordem fixa dataHoraEmissao DESC, idComprovante DESC).
+  O seed NÃO emite comprovantes: em banco de seed a lista pode voltar vazia, o que é válido (200 com
+  items []). Para ter itens, emita pela coleção gestao-comprovantescommand (pasta 4-emissao-comprovantes).
+  Ative os parâmetros desabilitados (~) para filtrar.
+}

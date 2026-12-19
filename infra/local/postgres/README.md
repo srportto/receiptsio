@@ -1,8 +1,8 @@
 # PostgreSQL 18 Local — Catálogo de Modelos de Comprovante
 
 Ambiente PostgreSQL 18 local em Docker para o catálogo relacional de modelos de comprovante (`receiptsio`).
-Inclui extensões (`pg_cron`, `pg_partman`, `vector`), schema dedicado `catalogo`, roles de privilégio mínimo,
-triggers de imutabilidade e um seed de inspeção.
+Inclui extensões (`pg_cron`, `pg_partman`, `vector`), schemas dedicados `catalogo` (definição dos modelos) e
+`comprovantes` (documentos emitidos, em `jsonb`), roles de privilégio mínimo, triggers de imutabilidade e um seed de inspeção.
 
 Documentos relacionados:
 - `explicacao.md` — explicação do modelo, diagramas e aderência ao desenho de `docs/`.
@@ -56,7 +56,7 @@ cd infra/local/postgres
 # 1) Regras de dados, em transação revertida (nenhum dado fica). Cada cenário confere o SQLSTATE exato.
 docker exec -i postgres18-receiptsio psql -v ON_ERROR_STOP=1 -U "$DB_USER_NAME" -d "$DB_NAME" < verificar-catalogo.sql
 echo "saída: $?"
-# Esperado: "Cenários: 75  OK: 75  FALHA: 0", "VERIFICAÇÃO OK" e saída 0.
+# Esperado: "Cenários: 109  OK: 109  FALHA: 0", "VERIFICAÇÃO OK" e saída 0.
 # Se algum cenário falhar o script lista o SQLSTATE obtido e termina com código 3.
 
 # 2) Concorrência entre publicar um modelo e editar o template dele (duas sessões psql reais)
@@ -118,7 +118,27 @@ Schema dedicado: `catalogo`.
 | `vw_modelo_completo` (view) | o que o cache carrega | uma linha por modelo (inclusive rascunho sem templates, via `LEFT JOIN`), campos dos dois templates em `jsonb`, `situacao_template_estrutural` e `situacao_template_variavel` no fim |
 | `chave_idempotencia` | chaves dos `POST` idempotentes da aplicação de escrita (v1.0.08) | PK `(rota, chave)`, `hash_corpo`, `status_http`, `location`, `corpo_resposta`, `data_hora_criacao` |
 
+Schema dedicado: `comprovantes` (v1.0.10). Os comprovantes emitidos são documentos `jsonb` gravados no
+**próprio PostgreSQL** (não há banco NoSQL; o schema separado é a fronteira para uma futura migração).
+
+| Tabela | O que é | Colunas principais |
+|---|---|---|
+| `comprovante` | um comprovante emitido (um documento `jsonb`) | PK `id_comprovante` (UUIDv7 nativo do PG 18), FK composta `(id_modelo, versao)` para `catalogo.modelo`, `valores` `jsonb` (chaveado por `nomeCampo`), `indexadores` `jsonb` (posição "1"–"5" como chave, valor sempre texto), `data_hora_emissao` `timestamptz` |
+
 Todas as tabelas têm `data_hora_criacao` e `data_hora_atualizacao` (`timestamptz`), exceto `chave_idempotencia` (só `data_hora_criacao`; é expurgada pela aplicação após 24 h).
+
+### Comprovantes (v1.0.10)
+
+`comprovantes.comprovante` guarda cada comprovante como documento `jsonb` no mesmo PostgreSQL:
+
+- `valores`: jsonb chaveado pelo `nomeCampo` do campo do template;
+- `indexadores`: jsonb com a posição do indexador (`"1"` a `"5"`) como chave e o valor **sempre em texto**; a busca é
+  por contenção (`indexadores @> '{"1": "ABC"}'`), atendida pelo índice **GIN `jsonb_path_ops`**;
+- listagem na ordem fixa `data_hora_emissao DESC, id_comprovante DESC` (índice btree dedicado);
+- FK composta `(id_modelo, versao)` para `catalogo.modelo`: só se emite contra um par que existe;
+- `CHECK` de `jsonb_typeof(...) = 'object'` nos dois jsonb;
+- **imutabilidade por privilégio** (sem trigger): `catalogo_escrita` só tem `INSERT`, `catalogo_leitura` só tem `SELECT`.
+  Exemplos de consulta em `exemplos-queries.sql`, seção 10.
 
 ### Situação do template (v1.0.08)
 
@@ -219,8 +239,8 @@ Mais exemplos (inclusive como publicar o `COMPBOL` v2) em `exemplos-queries.sql`
 
 | Role | Privilégios | Uso |
 |---|---|---|
-| `catalogo_leitura` | `SELECT` em tudo do schema `catalogo` (tabelas e view), **exceto `chave_idempotencia`** (sem acesso) | carregador de cache |
-| `catalogo_escrita` | `SELECT`, `INSERT`, `DELETE` e `UPDATE` **por coluna**, sem DDL | aplicação de administração |
+| `catalogo_leitura` | `SELECT` em tudo do schema `catalogo` (tabelas e view), **exceto `chave_idempotencia`** (sem acesso); `USAGE` + `SELECT` em `comprovantes` (v1.0.10) | carregador de cache e consulta de comprovantes |
+| `catalogo_escrita` | `SELECT`, `INSERT`, `DELETE` e `UPDATE` **por coluna**, sem DDL; em `comprovantes.comprovante` só `INSERT` (v1.0.10: imutabilidade por privilégio) | aplicação de administração e emissão |
 
 O `UPDATE` da role de escrita é concedido tabela a tabela e **nunca inclui `data_hora_criacao`**; em `modelo` também não inclui
 `id_modelo` nem `versao`. **Tabela nova do schema precisa ganhar a sua lista de colunas em `v1.0.06`**, senão a escrita recebe
@@ -301,14 +321,19 @@ v1.0.06.-roles-privilegio-minimo.sh               roles e privilégios por colun
 v1.0.07.-seed-modelo-exemplo.sql                  seed de inspeção
 v1.0.08.-situacao-template-rascunho-sem-partes.sql situação do template, rascunho sem partes, unicidade deferida, view com LEFT JOIN, chave_idempotencia
 v1.0.09.-varias-versoes-ativas-e-publicacao.sql   remove uk_modelo_ativo (várias ATIVO por código); GRANT UPDATE (situacao) nos templates à escrita
+v1.0.10.-schema-comprovantes.sql                  schema comprovantes com a tabela de comprovantes em jsonb (emissão/consulta)
 ```
 
 Como o init só roda com volume vazio, editar uma migration **ou receber uma nova (ex.: v1.0.08)** exige `down -v` + `up`: um volume
 antigo não executa a migration nova. A v1.0.08 roda depois do seed (ordem alfabética) e faz o backfill sobre ele. Rollback: `down -v`.
 Flyway/Liquibase ficam para quando existir uma aplicação (a partir daí, só migrations incrementais).
 
-Script de volta da v1.0.09 (não roda pelo entrypoint): `rollback/rollback-v1.0.09.sql` recria `uk_modelo_ativo` e revoga
-`UPDATE (situacao)` dos templates da escrita; aborta com a lista de `id_modelo` que têm mais de uma `ATIVO`, sem alterar nada.
+Scripts de volta (não rodam pelo entrypoint):
+- `rollback/rollback-v1.0.09.sql` recria `uk_modelo_ativo` e revoga `UPDATE (situacao)` dos templates da escrita;
+  aborta com a lista de `id_modelo` que têm mais de uma `ATIVO`, sem alterar nada.
+- `rollback/rollback-v1.0.10.sql` derruba o schema `comprovantes` com `CASCADE` (apaga TODOS os comprovantes), apaga as
+  chaves de idempotência da rota `POST /comprovantes` (senão um replay devolveria 201 de um comprovante inexistente) e
+  restaura o comentário original de `catalogo.modelo.versao`.
 
 ## Volumes
 
@@ -341,4 +366,5 @@ Recrie tudo com `down -v` + `up -d --build` e rode de novo. Se persistir, a linh
   `data_hora_atualizacao`, `@Column(updatable = false)` em `data_hora_criacao`, `OPTIMISTIC_FORCE_INCREMENT` no template ao editar
   associações, e repetição da transação em `40P01`.
 - Carregador de cache (Redis/Valkey) com a role `catalogo_leitura` lendo `vw_modelo_completo` só de versões publicadas.
-- Emissão de comprovante (NoSQL) referenciando `(id_modelo, versao)`.
+- Emissão e consulta de comprovantes pela aplicação, gravando em `comprovantes.comprovante` (jsonb no próprio
+  PostgreSQL, schema dedicado desde a v1.0.10) referenciando `(id_modelo, versao)`.

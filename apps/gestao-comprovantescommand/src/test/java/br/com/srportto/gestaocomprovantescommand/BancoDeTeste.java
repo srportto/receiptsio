@@ -14,9 +14,10 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 
 /**
- * PostgreSQL real dos testes: a imagem do catálogo (com pg_cron, pg_partman e pgvector) e as migrations de
- * {@code infra/local/postgres/migrations} (até a v1.0.08), aplicadas pelo entrypoint como no docker compose. Um único
- * contêiner por execução, compartilhado entre as classes de teste.
+ * PostgreSQL real dos testes: a imagem do catálogo (com pg_cron, pg_partman e pgvector) e a pasta inteira de
+ * migrations {@code infra/local/postgres/migrations} (incluindo a v1.0.10, que cria o schema {@code comprovantes}),
+ * montada como READ_ONLY em {@code /docker-entrypoint-initdb.d} e aplicada pelo entrypoint como no docker compose.
+ * Um único contêiner por execução, compartilhado entre as classes de teste.
  *
  * <p>A aplicação conecta com a role real {@code catalogo_escrita}. Quem precisar travar linhas ou conferir dados fora
  * da aplicação usa {@link #conexaoAdmin()}.

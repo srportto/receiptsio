@@ -1,0 +1,26 @@
+meta {
+  name: Listar por indexador1 (igualdade estrita de texto)
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/comprovantes?indexador1=019ac9a0-7b1e-7c3d-8e4f-0000000000a1
+  body: none
+  auth: none
+}
+
+tests {
+  test("200 com items (lista vazia é aceita)", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.items).to.be.an("array");
+    res.body.items.forEach(c => expect(c.indexadores["1"]).to.equal("019ac9a0-7b1e-7c3d-8e4f-0000000000a1"));
+  });
+}
+
+docs {
+  Filtro pela posição 1 dos indexadores com o mesmo valor de exemplo da emissão da coleção
+  gestao-comprovantescommand (4-emissao-comprovantes). O seed não garante comprovante: filtro sem
+  correspondência responde 200 com items vazio (não 404). Após emitir naquela coleção, este filtro
+  encontra o comprovante emitido. A comparação é de texto estrito (maiúsculas/minúsculas contam).
+}

@@ -16,7 +16,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Exemplos do contrato da command são válidos contra os próprios schemas, e as regras das rotas novas (clone,
- * publicação, PATCH do template variável e criação sem {@code versao}) são aplicadas pelo validador.
+ * publicação, PATCH do template variável, criação sem {@code versao} e emissão de comprovantes) são aplicadas
+ * pelo validador.
  */
 class ExemplosContratoTest {
 
@@ -63,8 +64,26 @@ class ExemplosContratoTest {
                 "PATCH /templates-variaveis/{idTemplate} 409",
                 "POST /templates-estruturais (requisição)",
                 "POST /templates-estruturais 422",
-                "POST /templates-variaveis 422")),
+                "POST /templates-variaveis 422",
+                "POST /comprovantes (requisição)",
+                "POST /comprovantes 201",
+                "POST /comprovantes 400",
+                "POST /comprovantes 409")),
                 "exemplos das rotas novas não encontrados: " + validados);
+    }
+
+    @Test
+    @DisplayName("ComprovanteEmissao de exemplo válido passa; corpo fora do contrato é recusado (entrada estrita)")
+    void exemplosComprovanteEmissao() {
+        String valido = "{\"idModelo\":\"COMPPIX\",\"versao\":2,"
+                + "\"valores\":{\"id_transacao\":\"019ac9a0-7b1e-7c3d-9f00-0000000000e1\",\"valor\":\"150.00\"}}";
+        assertEquals(List.of(), ContratoOpenApi.validar("ComprovanteEmissao", valido));
+        // Propriedade desconhecida no corpo de emissão é recusada (ex.: snake_case ou sobra de rascunho)
+        assertFalse(ContratoOpenApi.validar("ComprovanteEmissao",
+                "{\"idModelo\":\"COMPPIX\",\"versao\":2,\"valores\":{},\"situacao\":\"ATIVO\"}").isEmpty());
+        // valores é obrigatório: emissão sem nenhum valor não existe
+        assertFalse(ContratoOpenApi.validar("ComprovanteEmissao",
+                "{\"idModelo\":\"COMPPIX\",\"versao\":2}").isEmpty());
     }
 
     @Test

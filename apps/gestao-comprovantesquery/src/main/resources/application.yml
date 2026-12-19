@@ -7,7 +7,9 @@ spring:
   datasource:
     # Host e porta têm padrão local; nome do banco e senha são obrigatórios (placeholder sem padrão).
     # VerificaConfiguracaoBanco derruba a subida nomeando a variável ausente, sem imprimir valores.
-    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME}
+    # logServerErrorDetail=false: o detalhe do erro do PostgreSQL traz trechos da linha (ex.: o JSON de valores),
+    # e o log não pode carregar dado de comprovante. SQLSTATE e constraint continuam na mensagem.
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME}?logServerErrorDetail=false
     # Role do catálogo só com SELECT: o banco impede escrita mesmo que a aplicação tentasse (design D7)
     username: catalogo_leitura
     password: ${DB_CATALOGO_LEITURA_PASSWORD}

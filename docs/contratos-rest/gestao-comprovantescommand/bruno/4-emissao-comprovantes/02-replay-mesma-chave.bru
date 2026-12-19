@@ -1,0 +1,50 @@
+meta {
+  name: Replay com a mesma chave e o mesmo corpo (201 igual)
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/comprovantes
+  body: json
+  auth: none
+}
+
+headers {
+  Idempotency-Key: {{chaveEmissao}}
+}
+
+body:json {
+  {
+    "idModelo": "COMPTED",
+    "versao": 1,
+    "valores": {
+      "id_transacao": "019ac9a0-7b1e-7c3d-8e4f-0000000000a1",
+      "conta_origem": "0001-9-00001-7",
+      "conta_destino": "0002-9-00002-5",
+      "data_efetivacao": "2026-12-19",
+      "valor": "1500.00",
+      "banco_origem": "341",
+      "agencia_origem": "1234",
+      "banco_destino": "237",
+      "agencia_destino": "5678",
+      "cpf_pagador": "321.654.987-00",
+      "status_liquidacao": "LIQUIDADO",
+      "motivo_pagamento": "Pagamento de nota fiscal 4321"
+    }
+  }
+}
+
+tests {
+  test("replay devolve a mesma resposta gravada, sem novo comprovante", function () {
+    expect(res.status).to.equal(201);
+    expect(res.body.idComprovante).to.equal(bru.getVar("idComprovante"));
+    expect(res.headers["location"]).to.equal("/comprovantes/" + bru.getVar("idComprovante"));
+    expect(JSON.stringify(res.body)).to.equal(bru.getVar("corpoEmissao"));
+  });
+}
+
+docs {
+  Retry após perda da resposta: mesma Idempotency-Key e mesmo corpo reproduzem a resposta gravada
+  (mesmo status, Location e corpo). O próximo arquivo confirma pela query que há um único comprovante.
+}

@@ -354,4 +354,91 @@ class PublicacaoModeloApiTest extends ApiTest {
             apagarModeloPublicado("COMPPIX", 4, true);
         }
     }
+
+    /** Campo novo pela API. O nome precisa ser único por teste: a unicidade do catálogo é (nome sem caixa, tipo). */
+    private long criarCampo(String nome, String tipo) {
+        return api.post("/campos", "{\"nomeCampo\":\"" + nome + "\",\"tipoDado\":\"" + tipo + "\"}", comChave())
+                .status(201).json().get("idCampo").asLong();
+    }
+
+    /** Item da lista do PUT de template, com o idCampo já conhecido (o helper {@code item} busca pelo nome). */
+    private static String itemCampo(long idCampo, int ordem, boolean aceitaNulo, Integer indexador) {
+        return "{\"idCampo\":" + idCampo + ",\"ordem\":" + ordem + ",\"aceitaNuloVazio\":" + aceitaNulo
+                + (indexador == null ? "" : ",\"posicaoIndexador\":" + indexador) + "}";
+    }
+
+    /** Substitui a lista de campos de um template pela API (If-Match com o ETag atual). */
+    private void substituirCampos(String recurso, String idTemplate, String... itens) {
+        String etag = api.get(recurso + "/" + idTemplate).status(200).etag();
+        api.put(recurso + "/" + idTemplate + "/campos", "{\"campos\":[" + String.join(",", itens) + "]}",
+                ifMatch(etag)).status(200);
+    }
+
+    /** Remove modelo, templates e campos criados pelo teste, com os triggers desligados só na conexão de limpeza. */
+    private static void apagarTudo(String idModelo, String te, String tv, long... campos) {
+        var sqls = new java.util.ArrayList<String>();
+        sqls.add("DELETE FROM catalogo.modelo WHERE id_modelo = '" + idModelo + "'");
+        sqls.add("DELETE FROM catalogo.template_estrutural_campo WHERE id_template_estrutural = '" + te + "'");
+        sqls.add("DELETE FROM catalogo.template_estrutural WHERE id_template_estrutural = '" + te + "'");
+        sqls.add("DELETE FROM catalogo.template_variavel_campo WHERE id_template_variavel = '" + tv + "'");
+        sqls.add("DELETE FROM catalogo.template_variavel WHERE id_template_variavel = '" + tv + "'");
+        for (long campo : campos) {
+            sqls.add("DELETE FROM catalogo.campo WHERE id_campo = " + campo);
+        }
+        Admin.apagarIgnorandoTriggers(sqls.toArray(String[]::new));
+    }
+
+    @Test
+    @DisplayName("Campos diferentes com o mesmo nome (cod TEXTO e Cod INTEIRO): 422 em templates.nomeCampo, nada muda")
+    void nomeAmbiguoNaoPublica() {
+        String sufixo = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String nome = "cod" + sufixo;
+        long campoTexto = criarCampo(nome, "TEXTO");
+        long campoInteiro = criarCampo("Cod" + sufixo, "INTEIRO");
+        String te = criarEstrutural("Estrutura ambígua " + sufixo);
+        String tv = criarVariavel("Variável ambígua " + sufixo);
+        String id = idModeloNovo("AMB");
+        try {
+            // indexador 1 presente: a única violação é a ambiguidade
+            substituirCampos("/templates-estruturais", te, itemCampo(campoTexto, 1, false, 1));
+            substituirCampos("/templates-variaveis", tv, itemCampo(campoInteiro, 1, true, null));
+            String etag = api.post("/modelos", "{\"idModelo\":\"" + id + "\",\"descricao\":\"Ambíguo\","
+                    + "\"idTemplateEstrutural\":\"" + te + "\",\"idTemplateVariavel\":\"" + tv + "\"}", comChave())
+                    .status(201).etag();
+
+            var resposta = publicar(id, 1, etag).status(422).cumpreContrato("ProblemDetails")
+                    .semDetalhesInternos();
+
+            assertEquals(List.of("templates.nomeCampo"), resposta.parametros());
+            assertTrue(resposta.corpo().contains("campos diferentes com o mesmo nome: " + nome), resposta.corpo());
+            assertEquals("RASCUNHO", situacaoModelo(id, 1));
+            assertEquals("RASCUNHO", situacaoEstrutural(te));
+            assertEquals("RASCUNHO", situacaoVariavel(tv));
+        } finally {
+            apagarTudo(id, te, tv, campoTexto, campoInteiro);
+        }
+    }
+
+    @Test
+    @DisplayName("Mesmo campo nos dois templates (estrutural com indexador 1 e variável): publicação aceita, 200")
+    void mesmoCampoNosDoisTemplatesPublica() {
+        String sufixo = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        long campo = criarCampo("mesmo" + sufixo, "TEXTO");
+        String te = criarEstrutural("Estrutura compartilhada " + sufixo);
+        String tv = criarVariavel("Variável compartilhada " + sufixo);
+        String id = idModeloNovo("MSC");
+        try {
+            substituirCampos("/templates-estruturais", te, itemCampo(campo, 1, false, 1));
+            substituirCampos("/templates-variaveis", tv, itemCampo(campo, 1, true, null));
+            String etag = api.post("/modelos", "{\"idModelo\":\"" + id + "\",\"descricao\":\"Mesmo campo\","
+                    + "\"idTemplateEstrutural\":\"" + te + "\",\"idTemplateVariavel\":\"" + tv + "\"}", comChave())
+                    .status(201).etag();
+
+            publicar(id, 1, etag).status(200).cumpreContrato("Modelo");
+
+            assertEquals("ATIVO", situacaoModelo(id, 1));
+        } finally {
+            apagarTudo(id, te, tv, campo);
+        }
+    }
 }

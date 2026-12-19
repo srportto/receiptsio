@@ -9,6 +9,7 @@ import br.com.srportto.gestaocomprovantescommand.domain.model.idempotencia.HashC
 import br.com.srportto.gestaocomprovantescommand.domain.model.modelo.ClonagemModelo;
 import br.com.srportto.gestaocomprovantescommand.domain.model.template.NovoTemplate;
 import br.com.srportto.gestaocomprovantescommand.domain.model.validacao.Validacao;
+import java.util.LinkedHashMap;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -56,6 +57,22 @@ class CorpoCanonicoTest {
         assertEquals("{\"descricao\":null,\"idTemplateVariavel\":\"" + variavel + "\"}", comVariavel.canonico());
         assertNotEquals(HashCorpo.de(ClonagemModelo.de(new Validacao(), null)), HashCorpo.de(comVariavel));
         assertEquals("{\"descricao\":null}", ClonagemModelo.de(new Validacao(), null).canonico());
+    }
+
+    @Test
+    @DisplayName("Mapa na forma canônica: chaves ordenadas; mesma emissão em ordens diferentes dá o mesmo hash")
+    void mapaComChavesOrdenadas() {
+        var ordemA = new LinkedHashMap<String, Object>();
+        ordemA.put("b", "x");
+        ordemA.put("a", 1);
+        ordemA.put("c", null);
+        var ordemB = new LinkedHashMap<String, Object>();
+        ordemB.put("a", 1);
+        ordemB.put("c", null);
+        ordemB.put("b", "x");
+        assertEquals("{\"valores\":{\"a\":1,\"b\":\"x\",\"c\":null}}", CorpoCanonico.objeto("valores", ordemA));
+        assertEquals(HashCorpo.de(() -> CorpoCanonico.objeto("valores", ordemA)),
+                HashCorpo.de(() -> CorpoCanonico.objeto("valores", ordemB)));
     }
 
     /*

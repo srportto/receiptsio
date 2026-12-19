@@ -1,0 +1,51 @@
+meta {
+  name: Valor fora da composição e obrigatório ausente (400)
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/comprovantes
+  body: json
+  auth: none
+}
+
+headers {
+  Idempotency-Key: invalida-{{sufixoEmissao}}
+}
+
+body:json {
+  {
+    "idModelo": "COMPTED",
+    "versao": 1,
+    "valores": {
+      "id_transacao": "019ac9a0-7b1e-7c3d-8e4f-0000000000a2",
+      "conta_origem": "0001-9-00001-7",
+      "conta_destino": "0002-9-00002-5",
+      "data_efetivacao": "2026-12-19",
+      "valor": "1500.00",
+      "banco_origem": "341",
+      "agencia_origem": "1234",
+      "banco_destino": "237",
+      "agencia_destino": "5678",
+      "cpf_pagador": "321.654.987-00",
+      "linha_digitavel": "00000.00000 00000.000000 00000.000000 0 000000000000"
+    }
+  }
+}
+
+tests {
+  test("400 com todos os erros em errors[]", function () {
+    expect(res.status).to.equal(400);
+    expect(res.headers["content-type"]).to.contain("application/problem+json");
+    const parametros = res.body.errors.map(e => e.parametro);
+    // campo de boleto não pertence ao COMPTED e o obrigatório status_liquidacao foi omitido
+    expect(parametros).to.include.members(["valores.linha_digitavel", "valores.status_liquidacao"]);
+  });
+}
+
+docs {
+  Validação contra a composição do modelo: `linha_digitavel` não existe nos templates do COMPTED e
+  `status_liquidacao` (obrigatório) está ausente. As duas ocorrências vêm juntas em `errors[]`.
+  Erro de negócio não grava a chave: outra tentativa com a mesma chave seria possível.
+}

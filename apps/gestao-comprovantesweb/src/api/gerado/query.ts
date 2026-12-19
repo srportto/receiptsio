@@ -154,6 +154,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/comprovantes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lista os comprovantes emitidos (paginada)
+         * @description Filtros opcionais e combináveis (E lógico): `indexador1` a `indexador5` comparam com o valor
+         *     persistido na posição indicada dos `indexadores` do comprovante por **igualdade estrita de texto**
+         *     (diferença de maiúsculas/minúsculas conta). Filtro ausente não restringe aquela posição. Presente e
+         *     vazio (ou só espaços) responde 400. Parâmetro de consulta fora do contrato também responde 400
+         *     (entrada estrita), junto com os demais erros em `errors[]`. Parâmetro informado mais de uma vez
+         *     (qualquer um dos sete) responde 400 com `não pode ser repetido`, um erro por parâmetro. Caractere nulo
+         *     (`%00`) em `indexador*` e codificação inválida da query string também respondem 400.
+         *
+         *     Ordenação fixa: `dataHoraEmissao` decrescente, empate desempatado por `idComprovante` decrescente.
+         *     Cada item é autossuficiente: `valores` completos, na mesma forma de dados enviada na emissão
+         *     (`DECIMAL` como texto, `DATA_HORA` ISO 8601 com fuso etc.). Página além da última responde 200 com
+         *     `items` vazio. A emissão pertence à `gestao-comprovantescommand`.
+         */
+        get: operations["listarComprovantes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -287,6 +318,40 @@ export interface components {
             items: components["schemas"]["TemplateResumo"][];
             pagination: components["schemas"]["Pagination"];
         };
+        /**
+         * @description Indexadores desnormalizados na emissão: a chave é a posição do campo no template estrutural
+         *     (`"1"` a `"5"`) e o valor é o texto do campo. Só aparecem as posições definidas pelo modelo.
+         */
+        IndexadoresComprovante: {
+            [key: string]: string;
+        };
+        /**
+         * @description Valores completos do comprovante, indexados pelo `nomeCampo` do campo, na mesma forma de dados
+         *     enviada na emissão: `TEXTO` → texto; `INTEIRO` → inteiro JSON; `DECIMAL` → texto decimal exato;
+         *     `DATA` → `yyyy-mm-dd`; `DATA_HORA` → ISO 8601 com fuso; `BOOLEANO` → booleano JSON; `UUID` →
+         *     texto RFC 4122.
+         */
+        ValoresComprovante: {
+            [key: string]: string | number | boolean | null;
+        };
+        /** @description Item autossuficiente da listagem (não precisa de outra consulta para exibir). */
+        ComprovanteResumo: {
+            /** Format: uuid */
+            idComprovante: string;
+            idModelo: components["schemas"]["IdModelo"];
+            versao: components["schemas"]["Versao"];
+            indexadores: components["schemas"]["IndexadoresComprovante"];
+            valores: components["schemas"]["ValoresComprovante"];
+            /**
+             * Format: date-time
+             * @description Instante da emissão (UTC); critério da ordenação fixa da listagem.
+             */
+            dataHoraEmissao: string;
+        };
+        PaginaComprovantes: {
+            items: components["schemas"]["ComprovanteResumo"][];
+            pagination: components["schemas"]["Pagination"];
+        };
         /** @description Modelo que referencia o template. */
         ModeloReferencia: {
             idModelo: components["schemas"]["IdModelo"];
@@ -343,32 +408,23 @@ export interface components {
             errors?: {
                 /** @example size */
                 parametro: string;
-                /** @example deve ser no máximo 100 */
+                /** @example deve ser um inteiro de 1 a 100 */
                 mensagem: string;
             }[];
         };
     };
     responses: {
-        /** @description Parâmetro inválido (situacao desconhecida, size acima de 100, idModelo fora do padrão etc.). */
+        /**
+         * @description Parâmetro inválido (situacao desconhecida, size fora de 1 a 100, idModelo fora do padrão,
+         *     `indexador*` vazio ou com caractere nulo, parâmetro repetido, parâmetro de consulta fora do contrato etc.).
+         *     Todas as ocorrências vêm juntas em `errors[]` (entrada estrita: nada é ignorado em silêncio). Codificação
+         *     inválida da query string também responde 400, com o `detail` que diz o que está errado e sem `errors[]`.
+         */
         RequisicaoInvalida: {
             headers: {
                 [name: string]: unknown;
             };
             content: {
-                /**
-                 * @example {
-                 *       "type": "about:blank",
-                 *       "title": "Requisição inválida",
-                 *       "status": 400,
-                 *       "detail": "Um ou mais parâmetros são inválidos.",
-                 *       "errors": [
-                 *         {
-                 *           "parametro": "size",
-                 *           "mensagem": "deve ser no máximo 100"
-                 *         }
-                 *       ]
-                 *     }
-                 */
                 "application/problem+json": components["schemas"]["ProblemDetails"];
             };
         };
@@ -436,10 +492,35 @@ export interface components {
         NomeFiltro: string;
         /** @description Filtra pela situação do template. Ausente = todas. */
         SituacaoTemplateFiltro: components["schemas"]["SituacaoTemplate"];
-        /** @description Número da página, a partir de 1. */
+        /** @description Número da página, a partir de 1. Repetido responde 400. */
         Page: number;
-        /** @description Itens por página. */
+        /** @description Itens por página. Repetido responde 400. */
         Size: number;
+        /**
+         * @description Filtra pela posição 1 dos `indexadores` do comprovante (igualdade estrita de texto).
+         *     Ausente = não filtra. Presente e vazio (ou só espaços) responde 400. Caractere nulo (`%00`) e parâmetro repetido também respondem 400.
+         */
+        Indexador1: string;
+        /**
+         * @description Filtra pela posição 2 dos `indexadores` do comprovante (igualdade estrita de texto).
+         *     Ausente = não filtra. Presente e vazio (ou só espaços) responde 400. Caractere nulo (`%00`) e parâmetro repetido também respondem 400.
+         */
+        Indexador2: string;
+        /**
+         * @description Filtra pela posição 3 dos `indexadores` do comprovante (igualdade estrita de texto).
+         *     Ausente = não filtra. Presente e vazio (ou só espaços) responde 400. Caractere nulo (`%00`) e parâmetro repetido também respondem 400.
+         */
+        Indexador3: string;
+        /**
+         * @description Filtra pela posição 4 dos `indexadores` do comprovante (igualdade estrita de texto).
+         *     Ausente = não filtra. Presente e vazio (ou só espaços) responde 400. Caractere nulo (`%00`) e parâmetro repetido também respondem 400.
+         */
+        Indexador4: string;
+        /**
+         * @description Filtra pela posição 5 dos `indexadores` do comprovante (igualdade estrita de texto).
+         *     Ausente = não filtra. Presente e vazio (ou só espaços) responde 400. Caractere nulo (`%00`) e parâmetro repetido também respondem 400.
+         */
+        Indexador5: string;
         IdTemplatePath: string;
     };
     requestBodies: never;
@@ -520,9 +601,9 @@ export interface operations {
                 nome?: components["parameters"]["NomeFiltro"];
                 /** @description Filtra pelo tipo de dado (igualdade). Ausente = todos. */
                 tipoDado?: components["schemas"]["TipoDado"];
-                /** @description Número da página, a partir de 1. */
+                /** @description Número da página, a partir de 1. Repetido responde 400. */
                 page?: components["parameters"]["Page"];
-                /** @description Itens por página. */
+                /** @description Itens por página. Repetido responde 400. */
                 size?: components["parameters"]["Size"];
             };
             header?: never;
@@ -556,9 +637,9 @@ export interface operations {
                  *     `tipoDado`, em que vazio vale ausente. Caractere de controle (ex.: `%00`) também responde 400.
                  */
                 nome?: components["parameters"]["NomeFiltro"];
-                /** @description Número da página, a partir de 1. */
+                /** @description Número da página, a partir de 1. Repetido responde 400. */
                 page?: components["parameters"]["Page"];
-                /** @description Itens por página. */
+                /** @description Itens por página. Repetido responde 400. */
                 size?: components["parameters"]["Size"];
             };
             header?: never;
@@ -592,9 +673,9 @@ export interface operations {
                  *     `tipoDado`, em que vazio vale ausente. Caractere de controle (ex.: `%00`) também responde 400.
                  */
                 nome?: components["parameters"]["NomeFiltro"];
-                /** @description Número da página, a partir de 1. */
+                /** @description Número da página, a partir de 1. Repetido responde 400. */
                 page?: components["parameters"]["Page"];
-                /** @description Itens por página. */
+                /** @description Itens por página. Repetido responde 400. */
                 size?: components["parameters"]["Size"];
             };
             header?: never;
@@ -665,6 +746,59 @@ export interface operations {
             };
             400: components["responses"]["RequisicaoInvalida"];
             404: components["responses"]["TemplateNaoEncontrado"];
+            500: components["responses"]["ErroInterno"];
+            503: components["responses"]["Indisponivel"];
+        };
+    };
+    listarComprovantes: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Filtra pela posição 1 dos `indexadores` do comprovante (igualdade estrita de texto).
+                 *     Ausente = não filtra. Presente e vazio (ou só espaços) responde 400. Caractere nulo (`%00`) e parâmetro repetido também respondem 400.
+                 */
+                indexador1?: components["parameters"]["Indexador1"];
+                /**
+                 * @description Filtra pela posição 2 dos `indexadores` do comprovante (igualdade estrita de texto).
+                 *     Ausente = não filtra. Presente e vazio (ou só espaços) responde 400. Caractere nulo (`%00`) e parâmetro repetido também respondem 400.
+                 */
+                indexador2?: components["parameters"]["Indexador2"];
+                /**
+                 * @description Filtra pela posição 3 dos `indexadores` do comprovante (igualdade estrita de texto).
+                 *     Ausente = não filtra. Presente e vazio (ou só espaços) responde 400. Caractere nulo (`%00`) e parâmetro repetido também respondem 400.
+                 */
+                indexador3?: components["parameters"]["Indexador3"];
+                /**
+                 * @description Filtra pela posição 4 dos `indexadores` do comprovante (igualdade estrita de texto).
+                 *     Ausente = não filtra. Presente e vazio (ou só espaços) responde 400. Caractere nulo (`%00`) e parâmetro repetido também respondem 400.
+                 */
+                indexador4?: components["parameters"]["Indexador4"];
+                /**
+                 * @description Filtra pela posição 5 dos `indexadores` do comprovante (igualdade estrita de texto).
+                 *     Ausente = não filtra. Presente e vazio (ou só espaços) responde 400. Caractere nulo (`%00`) e parâmetro repetido também respondem 400.
+                 */
+                indexador5?: components["parameters"]["Indexador5"];
+                /** @description Número da página, a partir de 1. Repetido responde 400. */
+                page?: components["parameters"]["Page"];
+                /** @description Itens por página. Repetido responde 400. */
+                size?: components["parameters"]["Size"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Página de comprovantes (pode ser vazia). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginaComprovantes"];
+                };
+            };
+            400: components["responses"]["RequisicaoInvalida"];
             500: components["responses"]["ErroInterno"];
             503: components["responses"]["Indisponivel"];
         };

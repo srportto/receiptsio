@@ -296,8 +296,10 @@ export interface paths {
          *     leva o modelo a `ATIVO` (incrementando a versão dele). Templates já `PUBLICADO` ficam como estão.
          *
          *     Pré-condições, todas reportadas juntas em `errors[]` (422): template estrutural ausente
-         *     (`idTemplateEstrutural`), template variável ausente (`idTemplateVariavel`) e template estrutural sem campo na
-         *     posição de indexador 1 (`templateEstrutural.posicaoIndexador`).
+         *     (`idTemplateEstrutural`), template variável ausente (`idTemplateVariavel`), template estrutural sem campo na
+         *     posição de indexador 1 (`templateEstrutural.posicaoIndexador`) e nomes ambíguos na união dos dois templates
+         *     (`templates.nomeCampo`): dois campos diferentes com o mesmo `nomeCampo`, sem diferenciar maiúsculas de
+         *     minúsculas. O mesmo campo presente nos dois templates não é ambíguo.
          *
          *     **Não altera as outras versões do mesmo `idModelo`.** Publicar não inativa a versão vigente: um `idModelo` pode
          *     ter várias versões `ATIVO`.
@@ -309,6 +311,48 @@ export interface paths {
          *     chave é o `If-Match`: a mesma chave com outro `If-Match` responde 422.
          */
         post: operations["publicarModelo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/comprovantes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Emite um comprovante a partir de um modelo ATIVO
+         * @description Emite, em uma única transação, um comprovante imutável do modelo identificado por
+         *     `(idModelo, versao)`. Apenas modelo `ATIVO` emite; `RASCUNHO`/`INATIVO` respondem 409 e o par
+         *     inexistente responde 404. O limite global de 64 KB do corpo vale para esta rota (413).
+         *
+         *     `valores` é indexado pelo `nomeCampo` do campo (do template estrutural ou do variável do modelo) e
+         *     validado contra a composição do modelo. Recusados com 400, com todas as ocorrências em `errors[]` e nada
+         *     gravado: campo fora dos templates; valor ausente ou `null` em campo `aceitaNuloVazio = false`; texto vazio
+         *     ou só com espaços em campo obrigatório (`é obrigatório`); indexador vazio ou só com espaços; texto com
+         *     U+0000 ou surrogate sem par (`contém caractere que não pode ser armazenado`); e valor fora do formato do
+         *     `tipoDado`, descrito em `ValoresComprovante`.
+         *
+         *     Vazio: em campo obrigatório, `""` e `"  "` são ausentes. Em campo opcional (`aceitaNuloVazio = true`),
+         *     `null` vale para qualquer tipo e `""` só para `TEXTO`; nos demais tipos `""` é formato inválido, e a
+         *     ausência se expressa com `null` ou omitindo o campo. Valor aceito é gravado e devolvido exatamente como
+         *     enviado.
+         *
+         *     Idempotente como os demais POSTs: mesma `Idempotency-Key` com o mesmo corpo reproduz a resposta
+         *     gravada (mesmo `Location` e corpo); mesma chave com corpo diferente → 422; chave em processamento
+         *     → 409. Uma requisição recusada com 400 não grava a chave: o cliente corrige o corpo e reutiliza a mesma
+         *     `Idempotency-Key`. O comprovante é imutável: não existe atualização ou exclusão nesta API.
+         *
+         *     A listagem do comprovante emitido pertence à `gestao-comprovantesquery`. Ainda não existe rota de detalhe
+         *     (`GET /comprovantes/{idComprovante}`): o `Location` do 201 aponta para um caminho que esta API ainda não serve.
+         */
+        post: operations["emitirComprovante"];
         delete?: never;
         options?: never;
         head?: never;
@@ -347,6 +391,12 @@ export interface components {
          * @example 019ab5c0-1a2b-7c3d-8e4f-000000000301
          */
         IdTemplate: string;
+        /**
+         * Format: uuid
+         * @description UUIDv7 gerado pelo PostgreSQL no INSERT da emissão.
+         * @example 019ac9a0-8c2f-7a1b-9d4e-2f6a1b3c5d70
+         */
+        IdComprovante: string;
         /**
          * Format: int64
          * @example 3
@@ -426,6 +476,60 @@ export interface components {
             descricao?: components["schemas"]["Descricao"];
             idTemplateEstrutural?: components["schemas"]["IdTemplate"] | null;
             idTemplateVariavel?: components["schemas"]["IdTemplate"] | null;
+        };
+        /**
+         * @description Corpo de emissão: o modelo de origem (`idModelo` + `versao`) e os `valores` indexados pelo
+         *     `nomeCampo` do campo. Propriedade fora do contrato (ex.: `snake_case`) → 400 (entrada estrita).
+         */
+        ComprovanteEmissao: {
+            idModelo: components["schemas"]["IdModelo"];
+            versao: components["schemas"]["Versao"];
+            valores: components["schemas"]["ValoresComprovante"];
+        };
+        /**
+         * @description Valores do comprovante, indexados pelo `nomeCampo` do campo (template estrutural ou variável do
+         *     modelo). Formato na linha de comunicação, por `tipoDado` (decisão do PO):
+         *     - `TEXTO`: texto. Quebra de linha e emoji são válidos; U+0000 e surrogate sem par são recusados (400).
+         *     - `INTEIRO`: inteiro JSON entre -9007199254740991 e 9007199254740991 (±(2^53 − 1)); fora da faixa, 400.
+         *     - `DECIMAL`: **texto** com ponto decimal, sem expoente, sem sinal `+`, sem separador de milhar e sem zero à
+         *       esquerda (ex.: `"150.00"`, `"-0.50"`, `"0"`); `"1,5"`, `"1e3"`, `"007"`, `"1."` e `".5"` são 400.
+         *     - `DATA`: texto `aaaa-mm-dd` de data existente (`"2028-02-29"` vale; `"2026-02-30"` é 400).
+         *     - `DATA_HORA`: texto ISO 8601 com segundos e fuso obrigatório (`Z` ou `±hh:mm`), com fração opcional de até
+         *       9 dígitos (ex.: `"2026-12-19T14:30:00-03:00"`); sem fuso ou sem segundos é 400.
+         *     - `BOOLEANO`: booleano JSON.
+         *     - `UUID`: texto na forma 8-4-4-4-12 hexadecimal, maiúsculas ou minúsculas.
+         *
+         *     Vazio e nulo: `null` só vale para campo com `aceitaNuloVazio = true`. Em campo obrigatório, texto vazio ou
+         *     só com espaços responde 400 (`é obrigatório`). Em campo opcional, `""` vale só para `TEXTO`; nos demais tipos
+         *     é formato inválido (400), e a ausência se expressa com `null` ou omitindo o campo.
+         *
+         *     O schema não conhece a composição do modelo: a aplicação valida campo fora dos templates, valor ausente
+         *     obrigatório, formato do `tipoDado`, texto não armazenável e indexador vazio (400, todos os erros juntos).
+         */
+        ValoresComprovante: {
+            [key: string]: components["schemas"]["ValorComprovante"];
+        };
+        /** @description Valor na forma de dados do seu `tipoDado` (ver `ValoresComprovante`). */
+        ValorComprovante: string | number | boolean | null;
+        /**
+         * @description Indexadores desnormalizados do template estrutural: a chave é a posição (`"1"` a `"5"`) e o valor
+         *     é o texto do campo — a igualdade na consulta é igualdade estrita de texto. Valor vazio ou só com
+         *     espaços não é emitido (400).
+         */
+        IndexadoresComprovante: {
+            [key: string]: string;
+        };
+        ComprovanteEmitido: {
+            idComprovante: components["schemas"]["IdComprovante"];
+            idModelo: components["schemas"]["IdModelo"];
+            versao: components["schemas"]["Versao"];
+            valores: components["schemas"]["ValoresComprovante"];
+            indexadores: components["schemas"]["IndexadoresComprovante"];
+            /**
+             * Format: date-time
+             * @description Preenchida pelo banco no INSERT (UTC).
+             */
+            dataHoraEmissao: string;
         };
         Campo: {
             idCampo: components["schemas"]["IdCampo"];
@@ -779,7 +883,7 @@ export interface components {
     };
     requestBodies: never;
     headers: {
-        /** @description Caminho do recurso criado (`/campos/{idCampo}`, `/templates-*\/{idTemplate}` ou `/modelos/{idModelo}/versoes/{versao}`). */
+        /** @description Caminho do recurso criado (`/campos/{idCampo}`, `/templates-*\/{idTemplate}`, `/modelos/{idModelo}/versoes/{versao}` ou `/comprovantes/{idComprovante}`). */
         Location: string;
         /** @description Versão do recurso (`"<dataVersion>"`), forte. Envie de volta em `If-Match` para alterar. */
         ETag: components["schemas"]["EntityTag"];
@@ -1725,6 +1829,98 @@ export interface operations {
                 };
             };
             428: components["responses"]["IfMatchAusente"];
+            500: components["responses"]["ErroInterno"];
+            503: components["responses"]["Indisponivel"];
+        };
+    };
+    emitirComprovante: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Chave escolhida pelo cliente (recomendado: UUID) para repetir a criação com segurança. Vale por rota e por
+                 *     pelo menos 24 h. Ausente ou fora do padrão: 400 com `errors[].parametro = Idempotency-Key`.
+                 * @example 6f1c2a9e-5b7d-4c1a-9e3f-2d8b7a6c5e41
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ComprovanteEmissao"];
+            };
+        };
+        responses: {
+            /**
+             * @description Comprovante emitido (ou a resposta gravada reproduzida, para a mesma `Idempotency-Key` e o
+             *     mesmo corpo). `Location` aponta para `/comprovantes/{idComprovante}`.
+             */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "idComprovante": "019ac9a0-8c2f-7a1b-9d4e-2f6a1b3c5d70",
+                     *       "idModelo": "COMPPIX",
+                     *       "versao": 2,
+                     *       "valores": {
+                     *         "id_transacao": "019ac9a0-7b1e-7c3d-9f00-0000000000e1",
+                     *         "chave_pix_recebedor": "contato@exemplo.com.br",
+                     *         "data_hora_transacao": "2026-12-19T14:30:00-03:00",
+                     *         "cpf_pagador": "123.456.789-00",
+                     *         "valor": "150.00",
+                     *         "status_liquidacao": "LIQUIDADO",
+                     *         "instituicao_pagador": "Banco Exemplo S.A.",
+                     *         "instituicao_recebedor": "Banco Outro S.A.",
+                     *         "canal_pagamento": "APP",
+                     *         "motivo_pagamento": "Pagamento de nota fiscal",
+                     *         "numero_lote": 7
+                     *       },
+                     *       "indexadores": {
+                     *         "1": "019ac9a0-7b1e-7c3d-9f00-0000000000e1",
+                     *         "2": "contato@exemplo.com.br"
+                     *       },
+                     *       "dataHoraEmissao": "2026-12-19T14:30:05-03:00"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ComprovanteEmitido"];
+                };
+            };
+            /**
+             * @description Requisição mal formada (ver `RequisicaoInvalida`) ou valor de `valores` fora do formato do `tipoDado`
+             *     do campo, ou obrigatório vazio, ou texto não armazenável. Todos os erros vêm juntos em `errors[]`, com
+             *     `parametro = valores.<nomeCampo>`, e nada é gravado.
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            404: components["responses"]["ModeloNaoEncontrado"];
+            /**
+             * @description O modelo existe mas não emite: está `RASCUNHO` ou `INATIVO`, ou é `ATIVO` com dois campos diferentes de
+             *     mesmo `nomeCampo` na união dos templates (`modelo-ambiguo`; o clone e a nova publicação corrigem). Ou
+             *     outra requisição com a mesma `Idempotency-Key` está em processamento. Nada é criado.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            413: components["responses"]["CorpoGrandeDemais"];
+            415: components["responses"]["TipoDeMidiaNaoSuportado"];
+            422: components["responses"]["ChaveIdempotenciaReutilizada"];
             500: components["responses"]["ErroInterno"];
             503: components["responses"]["Indisponivel"];
         };

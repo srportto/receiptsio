@@ -1,0 +1,27 @@
+meta {
+  name: Conferir pela query - indexador1 do valor emitido (200)
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{queryBaseUrl}}/comprovantes?indexador1=019ac9a0-7b1e-7c3d-8e4f-0000000000a1
+  body: none
+  auth: none
+}
+
+tests {
+  test("o comprovante emitido aparece uma única vez", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.items).to.be.an("array");
+    const deste = res.body.items.filter(c => c.idComprovante === bru.getVar("idComprovante"));
+    expect(deste).to.have.lengthOf(1);
+    expect(deste[0].indexadores["1"]).to.equal("019ac9a0-7b1e-7c3d-8e4f-0000000000a1");
+  });
+}
+
+docs {
+  Usa a gestao-comprovantesquery (queryBaseUrl): a contenção por `indexador1` encontra o comprovante
+  pelo valor gravado na posição 1. O replay do arquivo anterior não criou um segundo comprovante: o
+  mesmo idComprovante aparece uma única vez.
+}

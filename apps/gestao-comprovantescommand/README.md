@@ -2,8 +2,9 @@
 
 API REST de **escrita** do catálogo de modelos de comprovante (schema `catalogo` do PostgreSQL local). Atende a
 tela web de administração na montagem de modelos em **rascunho**: campos, templates (estrutural e variável),
-associações campo-template e o próprio modelo. Listagens e o detalhe completo do modelo continuam na
-[`gestao-comprovantesquery`](../gestao-comprovantesquery/README.md).
+associações campo-template e o próprio modelo — e na **emissão de comprovantes** a partir de modelos `ATIVO`
+(tabela `comprovantes.comprovante`, schema dedicado da migration v1.0.10). Listagens e o detalhe completo do
+modelo continuam na [`gestao-comprovantesquery`](../gestao-comprovantesquery/README.md).
 
 Java 25 (sem preview) + Spring Boot 4, arquitetura hexagonal clássica, Spring Data JPA (Hibernate 7) com as
 entidades só na infraestrutura. Sem Spring Security, sem autenticação e sem CORS: esses controles são da camada
@@ -30,18 +31,23 @@ contra o `openapi.yaml` (status documentado, headers obrigatórios, `Content-Typ
 | Consultar modelo | `GET /modelos/{idModelo}/versoes/{versao}` | 200 + `ETag` | 404 |
 | Alterar modelo | `PATCH /modelos/{idModelo}/versoes/{versao}` (`application/merge-patch+json`) | 200 + `ETag` | 404; 409 publicado; 412; 422; 428 |
 | Clonar versão | `POST /modelos/{idModelo}/versoes/{versao}/clones` (corpo opcional `{descricao}`, `Content-Type: application/json`) | 201 + `Location` + `ETag` | 404; 409 chave em uso; 422 versão passaria de 999 |
-| Publicar versão | `POST /modelos/{idModelo}/versoes/{versao}/publicacao` (sem corpo, `If-Match`) | 200 + `ETag` | 404; 409 já publicado; 412; 422 pré-condições em `errors[]`; 428 |
+| Publicar versão | `POST /modelos/{idModelo}/versoes/{versao}/publicacao` (sem corpo, `If-Match`) | 200 + `ETag` | 404; 409 já publicado; 412; 422 pré-condições em `errors[]` (inclui `templates.nomeCampo`: campos diferentes com o mesmo nome); 428 |
+| Emitir comprovante | `POST /comprovantes` (corpo `{idModelo, versao, valores}`, `Idempotency-Key`) | 201 + `Location` | 400 valor fora do formato do `tipoDado`, vazio em campo obrigatório, U+0000 ou surrogate; 404 modelo inexistente; 409 modelo não `ATIVO` ou com nomes de campo ambíguos; 422 mesma chave com corpo diferente |
 | Smoke | `GET /disponibilidade` | `{"aplicacao":"gestao-comprovantescommand","status":"DISPONIVEL"}` | — |
 | Probes | `GET /actuator/health/liveness` e `/readiness` | o banco fica **fora** da readiness; `/actuator/health/dependencias` mostra o estado dele | — |
+
+Na emissão, `valores` segue o formato por `tipoDado` (contrato 2.2.0): a tabela completa, e o que é vazio ou nulo em
+campo obrigatório e opcional, está no [README do contrato](../../docs/contratos-rest/gestao-comprovantescommand/README.md#emissão-de-comprovante).
+Formato inválido responde 400 com todos os erros em `errors[]` e nada gravado.
 
 Comum a todas: 400 (com `errors[]`), 500 e 503 (com `Retry-After`); nas que recebem corpo, também 413 e 415.
 Erros em `application/problem+json` (RFC 9457), sem SQL, tabela, constraint ou stack (a causa vai só para o log).
 
 ## Como rodar
 
-Pré-requisito: o banco local de pé **com a migration v1.0.09** (várias versões `ATIVO` por `idModelo`, além da
-v1.0.08: situação dos templates, modelo sem partes, constraints deferidas e `chave_idempotencia`) e o `.env` da raiz
-preenchido. As migrations só rodam num volume
+Pré-requisito: o banco local de pé **com a migration v1.0.10** (schema `comprovantes`, aditiva, além da
+v1.0.09: várias versões `ATIVO` por `idModelo`, e da v1.0.08: situação dos templates, modelo sem partes,
+constraints deferidas e `chave_idempotencia`) e o `.env` da raiz preenchido. As migrations só rodam num volume
 novo; se o banco já existia antes da v1.0.08, recrie o volume (apaga os dados locais):
 
 ```bash
@@ -60,6 +66,10 @@ curl http://localhost:9081/disponibilidade
 curl -i -X POST http://localhost:9081/templates-estruturais \
   -H 'Content-Type: application/json' -H "Idempotency-Key: $(uuidgen)" \
   -d '{"nome":"Estrutura DOC v1"}'
+# emissão de comprovante de um modelo ATIVO do seed (valores na forma de dados do tipoDado)
+curl -i -X POST http://localhost:9081/comprovantes \
+  -H 'Content-Type: application/json' -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"idModelo":"COMPTED","versao":1,"valores":{"id_transacao":"019ac9a0-7b1e-7c3d-8e4f-0000000000a1","conta_origem":"0001-9-00001-7","conta_destino":"0002-9-00002-5","data_efetivacao":"2026-12-19","valor":"1500.00","banco_origem":"341","agencia_origem":"1234","banco_destino":"237","agencia_destino":"5678","cpf_pagador":"321.654.987-00","status_liquidacao":"LIQUIDADO"}}'
 ```
 
 Se o `.env` tiver fim de linha do Windows (CRLF), use `. <(tr -d '\r' < ../../.env)` no lugar do `. ../../.env`.
@@ -174,12 +184,14 @@ cd infra/local/postgres && docker compose --env-file ../../../.env -f postgres-d
 
 Abra `docs/contratos-rest/gestao-comprovantescommand/bruno` no [Bruno](https://www.usebruno.com/) e escolha o
 ambiente `local` (`baseUrl` = `http://localhost:9081`, `queryBaseUrl` = `http://localhost:9080`). A pasta
-`1-montagem` monta um modelo do zero (ids e `ETag` encadeados por scripts), `2-casos-de-erro` exercita os erros e
-`3-clone-e-publicacao` faz o ciclo clone → renomear template → editar → publicar, com replay da publicação.
-A coleção **depende da query de pé na 9080** (para descobrir o UUID de um template publicado do seed) e do banco
-com a v1.0.09. Via CLI, com as duas APIs de pé:
+`1-montagem` monta um modelo do zero (ids e `ETag` encadeados por scripts), `2-casos-de-erro` exercita os erros,
+`3-clone-e-publicacao` faz o ciclo clone → renomear template → editar → publicar, com replay da publicação, e
+`4-emissao-comprovantes` emite um comprovante do COMPTED v1 do seed (replay com a mesma chave, conferência pela
+query pelo `indexador1` e os erros 400/404/409 da emissão, incluindo formato inválido por `tipoDado` e obrigatório em branco). A coleção **depende da query de pé na 9080** (para
+descobrir o UUID de um template publicado do seed e para conferir a emissão) e do banco com a v1.0.10. Via CLI,
+com as duas APIs de pé:
 
 ```bash
 cd docs/contratos-rest/gestao-comprovantescommand/bruno
-bru run 1-montagem --env local && bru run 2-casos-de-erro --env local && bru run 3-clone-e-publicacao --env local
+bru run 1-montagem --env local && bru run 2-casos-de-erro --env local && bru run 3-clone-e-publicacao --env local && bru run 4-emissao-comprovantes --env local
 ```

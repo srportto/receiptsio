@@ -1,6 +1,6 @@
 # Catálogo de Modelos de Comprovante — Explicação da Modelagem e Aderência ao `docs/`
 
-> Atualizado em 2026-11-22, depois da change `corrigir-catalogo-modelos-comprovante`, e em 2026-11-28 com a v1.0.08 (change `gestao-comprovantescommand`, seção 11). Diagramas em Mermaid (skill `gerar-diagramas`).
+> Atualizado em 2026-11-22, depois da change `corrigir-catalogo-modelos-comprovante`, e em 2026-11-28 com a v1.0.08 (change `gestao-comprovantescommand`, seção 11). Em 2026-12-19 com a v1.0.10 (change `emissao-consulta-comprovantes`, seção 12): os comprovantes emitidos passaram a viver no schema `comprovantes` do próprio PostgreSQL. Diagramas em Mermaid (skill `gerar-diagramas`).
 >
 > **Fontes**
 >
@@ -8,8 +8,8 @@
 > |---|---|
 > | Proposta (requisito de negócio) | `docs/modelagem-dados-para-modelo-de-comprovante.txt` |
 > | Proposta (cardinalidade) | `docs/cardinalidade-modelo-comprovante.png` |
-> | Implementação | `infra/local/postgres/migrations/v1.0.00` … `v1.0.08` |
-> | Prova automatizada | `verificar-catalogo.sql` (98 cenários) e `verificar-concorrencia.sh` |
+> | Implementação | `infra/local/postgres/migrations/v1.0.00` … `v1.0.10` |
+> | Prova automatizada | `verificar-catalogo.sql` e `verificar-concorrencia.sh` |
 > | Decisões | `openspec/changes/corrigir-catalogo-modelos-comprovante/design.md` (D1–D10) e `openspec/specs/` |
 
 ---
@@ -20,9 +20,9 @@
 |---|---|
 | O modelo segue o desenho de `docs/`? | **Sim.** As 6 tabelas, as 6 relações de cardinalidade e as regras de negócio estão implementadas e comprovadas. Não há lacuna aberta. |
 | Onde diverge? | Só em desvios **deliberados** (§4.9): PK composta do modelo, FKs em UUID, indexador como posição, `nome_template` além de `descricao`, colunas de controle. |
-| O ambiente sobe? | **Sim.** `docker compose up` a partir de volume vazio: `healthy`, 0 `ERROR`, 8 migrations aplicadas. |
-| A imutabilidade da versão publicada é garantida? | **Sim**, inclusive sob concorrência (§6). |
-| Está provado? | 75/75 cenários OK e concorrência OK nos dois sentidos. Também há **provas negativas**: remover uma regra ou os locks faz a verificação falhar (§7). |
+| O ambiente sobe? | **Sim.** `docker compose up` a partir de volume vazio: `healthy`, 0 `ERROR`, 10 migrations aplicadas. |
+| A imutabilidade da versão publicada é garantida? | **Sim**, inclusive sob concorrência (§6). Do comprovante emitido, a imutabilidade é por privilégio: a escrita só sabe `INSERT` (v1.0.10, §12). |
+| Está provado? | todos os cenários do `verificar-catalogo.sql` OK e concorrência OK nos dois sentidos. Também há **provas negativas**: remover uma regra ou os locks faz a verificação falhar (§7). |
 
 Em 2026-11-22, antes desta change, a validação contra um container real tinha achado: banco que não subia, 5 brechas de imutabilidade, consulta de cache com campos duplicados e um verificador que não provava nada. A §8 lista cada achado e a prova do conserto.
 
@@ -30,7 +30,7 @@ Em 2026-11-22, antes desta change, a validação contra um container real tinha 
 
 ## 2. Contexto arquitetural
 
-O catálogo relacional é a **fonte da verdade** sobre a estrutura de cada comprovante. Ele guarda os **modelos**: quais campos um comprovante tem, em que ordem, com qual tipo e quais são chaves de busca (indexadores) no NoSQL. Não guarda comprovantes.
+O catálogo relacional é a **fonte da verdade** sobre a estrutura de cada comprovante. Ele guarda os **modelos**: quais campos um comprovante tem, em que ordem, com qual tipo e quais campos são chaves de busca (indexadores, posições 1 a 5). Os comprovantes **emitidos** ficam no schema dedicado `comprovantes` do **próprio PostgreSQL** (v1.0.10): um documento `jsonb` por comprovante. Não existe banco NoSQL; o schema separado é a fronteira (hexagonal) para uma futura migração, se o volume exigir.
 
 ```mermaid
 flowchart LR
@@ -38,10 +38,11 @@ flowchart LR
     PG -->|"role catalogo_leitura<br/>vw_modelo_completo"| CARGA["Carregador de cache"]
     CARGA --> CACHE[("Cache<br/>modelo:{id}:{versao} (imutável)")]
     EMI["Emissão de comprovante"] -->|"informa (id_modelo, versao); confere ATIVO"| CACHE
-    EMI -->|"grava documento com (id_modelo, versao)<br/>+ valores dos indexadores 1..5"| NOSQL[("NoSQL<br/>comprovantes")]
+    EMI -->|"role catalogo_escrita (só INSERT): grava jsonb<br/>com (id_modelo, versao) + valores + indexadores"| COMP[("PostgreSQL 18<br/>schema comprovantes")]
+    COMP -->|"role catalogo_leitura (só SELECT)"| CON["Consulta de comprovantes"]
 ```
 
-**Premissa de todo o desenho:** depois de publicado, `(id_modelo, versao)` **nunca muda de significado**. É o que permite chave de cache **sem invalidação** e deixa o NoSQL guardar só a referência `(id_modelo, versao)`. Por isso a imutabilidade é garantida **pelo banco**, contra qualquer cliente.
+**Premissa de todo o desenho:** depois de publicado, `(id_modelo, versao)` **nunca muda de significado**. É o que permite chave de cache **sem invalidação** e deixa o comprovante guardar só a referência `(id_modelo, versao)`. Por isso a imutabilidade do modelo é garantida **pelo banco**, contra qualquer cliente.
 
 ---
 
@@ -195,7 +196,7 @@ Legenda: ✅ aderente · 🔁 diverge, com melhoria justificada · ➕ acréscim
 | Documento | Implementação | Status |
 |---|---|---|
 | `id modelo` String até 10 bytes (PK) | `varchar(10)` + regex `^[A-Z0-9_]{1,10}$` (ASCII: 10 caracteres = 10 bytes) | ✅ |
-| PK só `id modelo` | PK `(id_modelo, versao)` | 🔁 sem isso não há duas versões; o NoSQL referencia `(id, versão)` |
+| PK só `id modelo` | PK `(id_modelo, versao)` | 🔁 sem isso não há duas versões; o comprovante referencia `(id, versão)` |
 | `versao` máx. 999 | `smallint CHECK (1..999)` | ✅ |
 | `descricao` | `text NOT NULL` | ✅ |
 | datas | `timestamptz` + fuso do banco `America/Sao_Paulo` | ✅ |
@@ -262,7 +263,7 @@ Ambas ✅ e cobertas pela verificação (campo comum aos dois templates aceito; 
 | PK de `modelo` = `(id_modelo, versao)` | permitir várias versões |
 | FKs de template como UUID | coerência com a PK UUIDv7 |
 | `id_campo` como `bigint` | tipo nativo, mais largo que "10 bytes" |
-| `indexador_1..5` → `posicao_indexador` | fonte única da verdade; posição é o dado que importa ao NoSQL |
+| `indexador_1..5` → `posicao_indexador` | fonte única da verdade; a posição é o que identifica o indexador no `indexadores` jsonb do comprovante |
 | `nome_template` obrigatório + `descricao` opcional | pedido do dono do produto |
 | `situacao`, `ordem`, `data_version`, domínio de `tipo_dado` | requisitos de versionamento, renderização, concorrência e integridade |
 | Datas sem trigger | decisão do dono do produto |
@@ -371,7 +372,7 @@ Tudo executado em 2026-11-22 contra `postgres18-receiptsio`, subido por `docker 
 | Falha | Impacto | Proteção | Recuperação | Prova |
 |---|---|---|---|---|
 | Alterar composição de versão publicada | comprovantes ilegíveis; cache divergente | triggers + locks de linha | restaurar backup | 20+ cenários de imutabilidade; concorrência |
-| Publicar sem indexador 1 | comprovante sem chave de busca no NoSQL | trigger em `INSERT` e `UPDATE` | inativar e publicar nova versão | cenários de publicação |
+| Publicar sem indexador 1 | comprovante sem chave de busca | trigger em `INSERT` e `UPDATE` | inativar e publicar nova versão | cenários de publicação |
 | Duas versões ativas | emissão ambígua (risco da regra antiga) | revisto pelo dono do produto: várias `ATIVO` são permitidas e quem emite informa `(id_modelo, versao)` (v1.0.09) | — | cenários "duas versões ativas" (sucesso) e "listar ativas" |
 | Excluir campo/template em uso | referências quebradas | FK `RESTRICT` + triggers | — | cenários de exclusão |
 | Aplicação esquece `data_hora_atualizacao` | auditoria imprecisa | contrato documentado | — | **teste de integração na futura aplicação** |
@@ -389,7 +390,7 @@ Tudo executado em 2026-11-22 contra `postgres18-receiptsio`, subido por `docker 
 | A aplicação renova `data_hora_atualizacao` e usa `OPTIMISTIC_FORCE_INCREMENT` no template | teste de integração na futura aplicação Java | time do catálogo |
 | `descricao_base` de campo em uso pode mudar sem nova versão do modelo (hoje pode) | confirmar com o dono do produto | dono do produto |
 | A administração oferecerá "copiar template" para evoluir versões | desenho da aplicação | time do catálogo |
-| Extensões `pg_cron`, `pg_partman` e `vector` ainda sem consumidor | revisitar com o desenho do NoSQL/expurgo | arquitetura |
+| Extensões `pg_cron`, `pg_partman` e `vector` ainda sem consumidor | revisitar com o expurgo/particionamento dos comprovantes | arquitetura |
 
 ---
 
@@ -422,3 +423,39 @@ aplicação; CHECK/UNIQUE/FK são aceitos). Decisões em `openspec/changes/gesta
 Evidência (2026-11-28): o `verificar-catalogo.sql` rodado contra o banco sem a v1.0.08 (RED) saiu com código 3 e 24 FALHA, todas
 nos cenários novos ou ajustados. Depois de `down -v` + `up`, as migrations rodaram sem erro, o `verificar-catalogo.sql` deu
 **98 OK** com saída 0 e o `verificar-concorrencia.sh` saiu com 0.
+
+---
+
+## 12. v1.0.10: comprovantes no PostgreSQL (change `emissao-consulta-comprovantes`)
+
+A emissão e a consulta de comprovantes passaram a ter casa no banco. Decisões em
+`openspec/changes/emissao-consulta-comprovantes/design.md` (D1–D10).
+
+- **JSONB no PostgreSQL, sem banco NoSQL (D1).** Os comprovantes são documentos `jsonb` gravados no **próprio**
+  PostgreSQL, num schema dedicado `comprovantes` (separado do `catalogo`). A fronteira hexagonal fica na aplicação:
+  se um dia o volume exigir um banco de documentos, a troca começa por essa camada — os textos deste diretório não
+  prometem mais um "NoSQL" físico.
+- **`valores` por `nomeCampo` (D2)** e **`indexadores` por posição (D3):** `valores` é jsonb chaveado pelo nome do
+  campo do template; `indexadores` tem a posição ("1" a "5") como chave e o valor **sempre em texto**, o que permite
+  busca por indexador sem conhecer o modelo. Consulta por contenção (`indexadores @> '{"1": "ABC"}'`) atendida por
+  índice **GIN `jsonb_path_ops`**.
+- **Imutabilidade por privilégio (D4 + D6), sem trigger:** `catalogo_escrita` recebe só `INSERT` em
+  `comprovantes.comprovante` (sem SELECT, UPDATE ou DELETE) e `catalogo_leitura` só `SELECT`. Comprovante não se
+  altera nem se apaga por SQL — quem quiser "corrigir" emite outro. Regras de negócio (validação de campos contra o
+  modelo, tamanho etc.) ficam na aplicação; o banco é a rede: FK composta `(id_modelo, versao)` para `catalogo.modelo`,
+  `CHECK` de `jsonb_typeof(...) = 'object'` nos dois jsonb e os próprios privilégios.
+- **Defaults e ordem (D10):** `id_comprovante UUID DEFAULT uuidv7()` (nativo do PG 18) e `data_hora_emissao
+  TIMESTAMPTZ DEFAULT now()`; índice btree `(data_hora_emissao DESC, id_comprovante DESC)` fixa a ordem de listagem.
+- **Tipos dos valores (decisão do PO):** DECIMAL viaja como **string** (evita perda de precisão), TEXTO/UUID como
+  string, INTEIRO como inteiro JSON, DATA como `yyyy-mm-dd`, DATA_HORA em ISO 8601 e BOOLEANO como booleano. Limite
+  único: 64 KB por documento (checado na aplicação).
+- **Metadado:** o comentário de `catalogo.modelo.versao` que dizia "comprovantes do NoSQL" foi refeito na v1.0.10
+  (o texto original permanece marcado como histórico na v1.0.04). Rollback: `rollback/rollback-v1.0.10.sql`
+  derruba o schema com `CASCADE` (apaga todos os comprovantes), apaga também as chaves de idempotência de `POST /comprovantes` e restaura o comentário.
+
+Evidência (2026-12-19): `down -v` + `up -d --build` com 10 migrations sem erro no log; `\d+ comprovantes.comprovante`
+mostra a FK, os dois CHECKs e os dois índices; `\dp` mostra só `INSERT` para a escrita e só `SELECT` para a leitura;
+o `verificar-catalogo.sql` deu **109 cenários, 109 OK** (GRUPO 12 com 12 cenários novos) e saída 0; prova negativa:
+conceder `UPDATE` à escrita à mão faz a verificação falhar com saída 3 ("escrita com privilégio além de INSERT");
+revogando, volta a **109 OK** e saída 0. O `exemplos-queries.sql` (seção 10: emissão, consulta por contenção e
+consulta combinada) também saiu com código 0.

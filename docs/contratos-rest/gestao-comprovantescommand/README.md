@@ -1,8 +1,8 @@
 # Contrato REST: gestao-comprovantescommand
 
 API de escrita do catálogo de modelos de comprovante, para a tela web de administração montar modelos em
-rascunho (campos, templates, associações e modelo). A leitura de listas e do detalhe completo continua na
-`gestao-comprovantesquery`.
+rascunho (campos, templates, associações e modelo) e emitir comprovantes a partir de modelos `ATIVO`
+(schema `comprovantes`). A leitura de listas e do detalhe completo continua na `gestao-comprovantesquery`.
 
 - `openapi.yaml`: contrato OpenAPI 3.1, **fonte da verdade**. A aplicação não leva anotações OpenAPI; os testes de
   contrato validam as respostas contra os schemas deste arquivo (networknt `json-schema-validator`, dialeto 2020-12,
@@ -13,9 +13,13 @@ rascunho (campos, templates, associações e modelo). A leitura de listas e do d
   (2-casos-de-erro, incluindo clone com template inexistente, 422, e com `null`, 400). A pasta `3-clone-e-publicacao/`
   clona COMPPIX, renomeia o template variável do clone, edita a descrição, publica (e repete a publicação com a mesma
   `Idempotency-Key`), confere pela query que COMPPIX tem duas versões `ATIVO` e, por último, clona COMPPIX v2 informando
-  `Variáveis TED v1` (08 e 09): o estrutural é copiado e o variável só é referenciado. Os ids e `ETag` são encadeados
-  por scripts, então a ordem das pastas e dos arquivos importa. Requer o banco com as migrations até a v1.0.09 (seed de
-  `infra/local/postgres`) e a query de pé (para descobrir o UUID de um template publicado do seed).
+  `Variáveis TED v1` (08 e 09): o estrutural é copiado e o variável só é referenciado. A pasta `4-emissao-comprovantes/`
+  emite um comprovante do COMPTED v1 do seed (replay com a mesma chave, consulta pela query pelo `indexador1`, campo
+  fora da composição e obrigatório ausente, 400; modelo inexistente, 404; modelo não `ATIVO`, 409; formato inválido
+  por `tipoDado` no COMPPIX v2, 400 com três erros; obrigatório em branco, 400 `é obrigatório`). Os ids e `ETag` são
+  encadeados por scripts, então a ordem das pastas e dos arquivos importa. Requer o banco com as migrations até a
+  v1.0.10 (seed de `infra/local/postgres`; a v1.0.10 é aditiva: schema `comprovantes`) e a query de pé (para
+  descobrir o UUID de um template publicado do seed e para conferir a emissão).
 
 | Operação | Rota | Sucesso | Erros específicos |
 |---|---|---|---|
@@ -33,10 +37,36 @@ rascunho (campos, templates, associações e modelo). A leitura de listas e do d
 | Consultar modelo | `GET /modelos/{idModelo}/versoes/{versao}` | 200 + `ETag` | 404 |
 | Alterar modelo | `PATCH /modelos/{idModelo}/versoes/{versao}` (merge patch) | 200 + `ETag` | 404; 409 publicado; 412; 422; 428 |
 | Clonar versão (nova versão em `RASCUNHO`) | `POST /modelos/{idModelo}/versoes/{versao}/clones` (corpo opcional `{descricao, idTemplateEstrutural, idTemplateVariavel}`) | 201 + `Location` + `ETag` | 400 (`null` em qualquer propriedade, inclusive `descricao`); 404; 409 chave em uso; 422 template informado inexistente ou versão passaria de 999 |
-| Publicar versão (`RASCUNHO` → `ATIVO`) | `POST /modelos/{idModelo}/versoes/{versao}/publicacao` (sem corpo) | 200 + `ETag` | 404; 409 já publicado; 412; 422 pré-condições (em `errors[]`); 428 |
+| Publicar versão (`RASCUNHO` → `ATIVO`) | `POST /modelos/{idModelo}/versoes/{versao}/publicacao` (sem corpo) | 200 + `ETag` | 404; 409 já publicado; 412; 422 pré-condições (em `errors[]`, inclui `templates.nomeCampo`); 428 |
+| Emitir comprovante (modelo `ATIVO`) | `POST /comprovantes` (corpo `{idModelo, versao, valores}`) | 201 + `Location` | 400 valor fora do formato do `tipoDado`, vazio em campo obrigatório, U+0000 ou surrogate; 404 modelo inexistente; 409 modelo não `ATIVO` ou com nomes de campo ambíguos; 422 mesma chave com corpo diferente |
 
 Comum a todas: 400 (com `errors[]`), 500 e 503 (com `Retry-After`); nas que recebem corpo, também 413 (> 64 KB) e
 415 (`Content-Type` errado).
+
+## Emissão de comprovante
+
+Contrato 2.2.0. `valores` é indexado pelo `nomeCampo` e cada valor segue o formato do `tipoDado` (o detalhe está em
+`ValoresComprovante` no `openapi.yaml`). Valor fora do formato responde 400 com `parametro = valores.<nomeCampo>`.
+
+| `tipoDado` | Formato aceito | Exemplo válido | Recusado (400) |
+|---|---|---|---|
+| `TEXTO` | texto (quebra de linha e emoji valem; U+0000 e surrogate sem par não) | `"Pagamento"` | `"a\u0000b"` |
+| `INTEIRO` | inteiro JSON entre ±(2^53 − 1) | `7` | `9223372036854775808` |
+| `DECIMAL` | texto com ponto, sem sinal `+`, separador de milhar nem zero à esquerda | `"150.00"` | `"1,5"`, `"1e3"`, `"007"` |
+| `DATA` | `aaaa-mm-dd` de data existente | `"2028-02-29"` | `"2026-02-30"` |
+| `DATA_HORA` | ISO 8601 com segundos e fuso (`Z` ou `±hh:mm`) | `"2026-12-19T14:30:00-03:00"` | `"2026-12-19T14:30"` (sem fuso) |
+| `BOOLEANO` | booleano JSON | `true` | `"true"` |
+| `UUID` | 8-4-4-4-12 hexadecimal, maiúsculas ou minúsculas | `"019ac9a0-7b1e-7c3d-9f00-0000000000e1"` | `"nao-uuid"` |
+
+Vazio e nulo:
+
+- Campo obrigatório (`aceitaNuloVazio = false`): `null`, ausente, `""` e `"  "` respondem 400 (`é obrigatório`).
+- Campo opcional (`aceitaNuloVazio = true`): `null` ou ausente vale para qualquer tipo. `""` vale só para `TEXTO`;
+  nos demais tipos é 400 (formato inválido).
+
+Modelo ambíguo: quando dois campos diferentes têm o mesmo `nomeCampo` na união dos templates, a emissão responde 409
+(`modelo-ambiguo`) e a publicação recusa com 422 (`templates.nomeCampo`). Modelo já publicado nessa situação se
+corrige clonando e publicando de novo.
 
 ## Política do contrato
 
@@ -53,7 +83,7 @@ Comum a todas: 400 (com `errors[]`), 500 e 503 (com `Retry-After`); nas que rece
 | Clone | Cada tipo de template é independente. Ausente no corpo: copia o da origem (id novo, `RASCUNHO`, mesmas associações); origem sem template gera clone sem ele. Informado: referencia o template existente (`RASCUNHO` ou `PUBLICADO`), sem cópia. `null` em qualquer propriedade, inclusive `descricao`, = 400 (ausente herda ou copia). Campos não são copiados (catálogo global). A origem pode estar em qualquer situação e não muda. |
 | Criação por cópia | `idTemplateOrigem` (opcional, nunca nulo) no `POST` de template copia as associações de um template do mesmo tipo (`RASCUNHO` ou `PUBLICADO`), na mesma transação. Nome e descrição não são herdados; a origem não muda. Nas rotas de alteração de template é propriedade desconhecida (400). |
 | Publicação | Não inativa as outras versões: um `idModelo` pode ter várias versões `ATIVO`. Publicar marca como `PUBLICADO` os templates ainda `RASCUNHO` da própria versão, na mesma transação, antes do modelo. |
-| Compatibilidade | Campos novos só aditivos e opcionais; clientes devem tolerar valores novos em `situacao`. A v1.0.09 é BREAKING para quem supunha uma `ATIVO` por `idModelo`. |
+| Compatibilidade | Campos novos só aditivos e opcionais; clientes devem tolerar valores novos em `situacao`. A v1.0.09 é BREAKING para quem supunha uma `ATIVO` por `idModelo`. A v1.0.10 é aditiva: novo schema `comprovantes` e a rota `POST /comprovantes`. |
 
 Os exemplos do `openapi.yaml` vêm do seed (`v1.0.07`): ids de campo pela ordem de inserção (`id_transacao` = 1,
 `valor` = 3, `motivo_pagamento` = 8, `chave_pix_recebedor` = 13 …). Os UUIDs de template são gerados na carga

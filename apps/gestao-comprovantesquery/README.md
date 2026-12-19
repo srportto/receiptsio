@@ -1,8 +1,9 @@
 # gestao-comprovantesquery
 
-API REST **somente leitura** do catálogo de modelos de comprovante (schema `catalogo` do PostgreSQL local).
-Atende a tela web de administração: listar e filtrar modelos (ativos, rascunhos, inativos) e detalhar um modelo com
-todos os seus campos.
+API REST **somente leitura** do catálogo de modelos de comprovante (schema `catalogo` do PostgreSQL local) e dos
+comprovantes emitidos (schema `comprovantes`, da migration v1.0.10). Atende a tela web de administração: listar e
+filtrar modelos (ativos, rascunhos, inativos), detalhar um modelo com todos os seus campos e listar os comprovantes
+pela contenção dos indexadores.
 
 Java 25 (sem preview) + Spring Boot 4, arquitetura hexagonal clássica, SQL explícito com `JdbcClient`.
 Sem Spring Security, sem autenticação e sem CORS: esses controles são da camada web/gateway à frente da API.
@@ -21,6 +22,7 @@ contra os schemas do `openapi.yaml`.
 | Listar campos | `GET /campos` | filtros `nome` (trecho; vazio = 400; `%` e `_` são literais) e `tipoDado`; ordem por nome sem distinguir maiúsculas |
 | Listar templates | `GET /templates-estruturais`, `GET /templates-variaveis` | filtros `situacao` (`RASCUNHO`/`PUBLICADO`) e `nome`; itens com `quantidadeCampos`, `quantidadeModelosQueUsam` e `possuiIndexador1` (nulo nos variáveis) |
 | Detalhar template | `GET /templates-estruturais/{idTemplate}`, `GET /templates-variaveis/{idTemplate}` | campos em ordem e `modelosQueUsam` (até 200, `modelosQueUsamTruncado`); 404 se não existir ou for de outro tipo; sem `ETag` |
+| Listar comprovantes | `GET /comprovantes` | filtros opcionais e combináveis `indexador1`–`indexador5` (igualdade estrita de texto por posição; presente e vazio = 400; NUL `%00` = 400; parâmetro repetido = 400; query string com codificação inválida = 400 em todas as rotas); `page` (a partir de 1) e `size` (padrão 20, máx. 100); itens autossuficientes (`valores` completos + `indexadores`); ordem fixa `dataHoraEmissao` DESC, desempate `idComprovante` DESC |
 | Smoke | `GET /disponibilidade` | `{"aplicacao":"gestao-comprovantesquery","status":"DISPONIVEL"}` |
 | Probes | `GET /actuator/health/liveness` e `/readiness` | o banco fica **fora** da readiness; `/actuator/health/dependencias` mostra o estado do banco |
 
@@ -43,6 +45,7 @@ curl "http://localhost:9080/modelos?situacao=ATIVO"
 curl "http://localhost:9080/campos?nome=pix"
 curl "http://localhost:9080/templates-estruturais?situacao=RASCUNHO"
 curl -w '\nHTTP %{http_code}\n' "http://localhost:9080/campos?tipoDado=MOEDA"    # 400
+curl "http://localhost:9080/comprovantes?indexador1=<valor-do-indexador-1>"
 ```
 
 Se o `.env` tiver fim de linha do Windows (CRLF), use `. <(tr -d '\r' < ../../.env)` no lugar do `. ../../.env`.
@@ -126,3 +129,7 @@ cd infra/local/postgres && docker compose --env-file ../../../.env -f postgres-d
 Abra `docs/contratos-rest/gestao-comprovantesquery/bruno` no [Bruno](https://www.usebruno.com/), escolha o ambiente
 `local` (`baseUrl` = `http://localhost:9080`) e execute a pasta `modelos`. Com a API de pé, via CLI:
 `cd docs/contratos-rest/gestao-comprovantesquery/bruno && bru run modelos --env local`.
+A pasta `comprovantes` exercita a listagem de comprovantes: o seed não emite comprovantes, então a listagem e o
+filtro por `indexador1` podem voltar vazios sem falhar (para ter itens, emite-se pela coleção
+`gestao-comprovantescommand`, pasta `4-emissao-comprovantes`). Os casos 05 (parâmetro repetido) e 06 (NUL em
+`indexador2`) respondem 400.

@@ -1,0 +1,48 @@
+meta {
+  name: Campo obrigatório vazio no COMPPIX v2 (400)
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{baseUrl}}/comprovantes
+  body: json
+  auth: none
+}
+
+headers {
+  Idempotency-Key: vazio-{{sufixoEmissao}}
+}
+
+body:json {
+  {
+    "idModelo": "COMPPIX",
+    "versao": 2,
+    "valores": {
+      "id_transacao": "019ac9a0-7b1e-7c3d-9f00-0000000000f2",
+      "chave_pix_recebedor": "contato@exemplo.com.br",
+      "data_hora_transacao": "2026-12-19T14:31:00-03:00",
+      "cpf_pagador": "987.654.321-00",
+      "valor": "89.90",
+      "status_liquidacao": "PENDENTE",
+      "instituicao_pagador": "   ",
+      "instituicao_recebedor": "Banco Outro S.A.",
+      "canal_pagamento": "WEB"
+    }
+  }
+}
+
+tests {
+  test("400 com 'é obrigatório' para o campo obrigatório em branco", function () {
+    expect(res.status).to.equal(400);
+    expect(res.headers["content-type"]).to.contain("application/problem+json");
+    const erro = res.body.errors.find(e => e.parametro === "valores.instituicao_pagador");
+    expect(erro).to.not.be.undefined;
+    expect(erro.mensagem).to.contain("é obrigatório");
+  });
+}
+
+docs {
+  `instituicao_pagador` é obrigatório no COMPPIX v2 (aceitaNuloVazio = false). Texto só com espaços é
+  ausente: 400 com `é obrigatório`, e o mesmo vale para "". Os demais campos estão válidos, para isolar o erro.
+}

@@ -1,6 +1,7 @@
 package br.com.srportto.gestaocomprovantescommand.infrastructure.web;
 
 import br.com.srportto.gestaocomprovantescommand.domain.model.campo.Campo;
+import br.com.srportto.gestaocomprovantescommand.domain.model.comprovante.Comprovante;
 import br.com.srportto.gestaocomprovantescommand.domain.model.modelo.Modelo;
 import br.com.srportto.gestaocomprovantescommand.domain.model.template.AssociacaoEstrutural;
 import br.com.srportto.gestaocomprovantescommand.domain.model.template.AssociacaoVariavel;
@@ -14,7 +15,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 
-/** Corpos de resposta do contrato (schemas Campo, Modelo, TemplateEstrutural, TemplateVariavel), em camelCase. */
+/** Corpos de resposta do contrato (schemas Campo, Modelo, TemplateEstrutural, TemplateVariavel, ComprovanteEmitido), em camelCase. */
 final class Representacoes {
 
     private Representacoes() {
@@ -36,6 +37,17 @@ final class Representacoes {
             return new ModeloJson(modelo.chave().idModelo().valor(), modelo.chave().versao().valor(),
                     modelo.descricao().valor(), modelo.situacao().name(), id(modelo.idTemplateEstrutural()),
                     id(modelo.idTemplateVariavel()), modelo.dataHoraCriacao(), modelo.dataHoraAtualizacao());
+        }
+    }
+
+    /** Comprovante emitido: valores na forma de emissão (null preservado) e indexadores com posição como chave. */
+    record ComprovanteEmitidoJson(String idComprovante, String idModelo, int versao, Map<String, Object> valores,
+            Map<String, String> indexadores, OffsetDateTime dataHoraEmissao) {
+
+        static ComprovanteEmitidoJson de(Comprovante comprovante) {
+            return new ComprovanteEmitidoJson(comprovante.idComprovante().toString(),
+                    comprovante.chave().idModelo().valor(), comprovante.chave().versao().valor(),
+                    comprovante.valores(), comprovante.indexadores(), comprovante.dataHoraEmissao());
         }
     }
 

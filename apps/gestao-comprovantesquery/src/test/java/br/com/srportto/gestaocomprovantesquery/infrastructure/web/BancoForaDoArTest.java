@@ -50,7 +50,7 @@ class BancoForaDoArTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/modelos", "/campos", "/templates-estruturais", "/templates-variaveis"})
+    @ValueSource(strings = {"/modelos", "/campos", "/templates-estruturais", "/templates-variaveis", "/comprovantes"})
     @DisplayName("Listagens com banco fora do ar: 503, Retry-After e Problem Details sem detalhe interno")
     void listagemIndisponivel(String caminho) {
         long inicio = System.nanoTime();
@@ -76,7 +76,8 @@ class BancoForaDoArTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"/modelos?situacao=XYZ", "/modelos?size=500", "/modelos/comppix/versoes/0",
-            "/campos?tipoDado=MOEDA", "/templates-estruturais/abc"})
+            "/campos?tipoDado=MOEDA", "/templates-estruturais/abc", "/comprovantes?size=0",
+            "/comprovantes?parametroDesconhecido=1"})
     @DisplayName("Parâmetros inválidos dão 400 mesmo sem banco: a validação vem antes de qualquer consulta")
     void validacaoAntesDoBanco(String caminho) {
         api.get(caminho).status(400).cumpreContrato("ProblemDetails");

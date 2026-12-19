@@ -67,7 +67,7 @@ class PublicacaoModeloTest {
     void casoFeliz() {
         var rascunho = modelo(SituacaoModelo.RASCUNHO, TE, TV);
 
-        Modelo publicado = rascunho.publicar(estrutural(List.of(campo(1, 1, 1))), variavel(), AGORA);
+        Modelo publicado = rascunho.publicar(estrutural(List.of(campo(1, 1, 1))), variavel(), List.of(), AGORA);
 
         assertEquals(SituacaoModelo.ATIVO, publicado.situacao());
         assertEquals(TE, publicado.idTemplateEstrutural());
@@ -81,7 +81,7 @@ class PublicacaoModeloTest {
     void estruturalAusente() {
         var rascunho = modelo(SituacaoModelo.RASCUNHO, null, TV);
 
-        var erros = errosDe(() -> rascunho.publicar(null, variavel(), AGORA));
+        var erros = errosDe(() -> rascunho.publicar(null, variavel(), List.of(), AGORA));
 
         assertEquals(List.of(new ErroValidacao("idTemplateEstrutural", "template estrutural ausente")), erros);
     }
@@ -91,7 +91,7 @@ class PublicacaoModeloTest {
     void variavelAusente() {
         var rascunho = modelo(SituacaoModelo.RASCUNHO, TE, null);
 
-        var erros = errosDe(() -> rascunho.publicar(estrutural(List.of(campo(1, 1, 1))), null, AGORA));
+        var erros = errosDe(() -> rascunho.publicar(estrutural(List.of(campo(1, 1, 1))), null, List.of(), AGORA));
 
         assertEquals(List.of(new ErroValidacao("idTemplateVariavel", "template variável ausente")), erros);
     }
@@ -101,7 +101,7 @@ class PublicacaoModeloTest {
     void semIndexadorUm() {
         var rascunho = modelo(SituacaoModelo.RASCUNHO, TE, TV);
 
-        var erros = errosDe(() -> rascunho.publicar(estrutural(List.of(campo(1, 1, 2))), variavel(), AGORA));
+        var erros = errosDe(() -> rascunho.publicar(estrutural(List.of(campo(1, 1, 2))), variavel(), List.of(), AGORA));
 
         assertEquals(List.of(new ErroValidacao("templateEstrutural.posicaoIndexador",
                 "template estrutural sem campo na posição de indexador 1")), erros);
@@ -112,7 +112,7 @@ class PublicacaoModeloTest {
     void semTemplatesDoisErros() {
         var rascunho = modelo(SituacaoModelo.RASCUNHO, null, null);
 
-        var erros = errosDe(() -> rascunho.publicar(null, null, AGORA));
+        var erros = errosDe(() -> rascunho.publicar(null, null, List.of(), AGORA));
 
         assertEquals(List.of("idTemplateEstrutural", "idTemplateVariavel"),
                 erros.stream().map(ErroValidacao::parametro).toList());
@@ -123,7 +123,7 @@ class PublicacaoModeloTest {
     void variavelAusenteEIndexadorJuntos() {
         var rascunho = modelo(SituacaoModelo.RASCUNHO, TE, null);
 
-        var erros = errosDe(() -> rascunho.publicar(estrutural(List.of(campo(1, 1, 3))), null, AGORA));
+        var erros = errosDe(() -> rascunho.publicar(estrutural(List.of(campo(1, 1, 3))), null, List.of(), AGORA));
 
         assertEquals(List.of("idTemplateVariavel", "templateEstrutural.posicaoIndexador"),
                 erros.stream().map(ErroValidacao::parametro).toList());
@@ -136,7 +136,7 @@ class PublicacaoModeloTest {
         var publicado = modelo(situacao, TE, TV);
 
         assertThrows(ModeloPublicadoException.class,
-                () -> publicado.publicar(estrutural(List.of(campo(1, 1, 1))), variavel(), AGORA));
+                () -> publicado.publicar(estrutural(List.of(campo(1, 1, 1))), variavel(), List.of(), AGORA));
     }
 
     @Test
@@ -144,8 +144,44 @@ class PublicacaoModeloTest {
     void naoAlteraOriginal() {
         var rascunho = modelo(SituacaoModelo.RASCUNHO, TE, TV);
 
-        rascunho.publicar(estrutural(List.of(campo(1, 1, 1))), variavel(), AGORA);
+        rascunho.publicar(estrutural(List.of(campo(1, 1, 1))), variavel(), List.of(), AGORA);
 
         assertEquals(SituacaoModelo.RASCUNHO, rascunho.situacao());
+    }
+
+    @Test
+    @DisplayName("nome de campo ambíguo na união dos templates gera erro em templates.nomeCampo com o nome na mensagem")
+    void nomeAmbiguo() {
+        var rascunho = modelo(SituacaoModelo.RASCUNHO, TE, TV);
+
+        var erros = errosDe(() -> rascunho.publicar(estrutural(List.of(campo(1, 1, 1))), variavel(),
+                List.of("codigo"), AGORA));
+
+        assertEquals(List.of(new ErroValidacao("templates.nomeCampo",
+                "campos diferentes com o mesmo nome: codigo")), erros);
+    }
+
+    @Test
+    @DisplayName("vários nomes ambíguos saem na mesma mensagem, separados por vírgula")
+    void variosNomesAmbiguos() {
+        var rascunho = modelo(SituacaoModelo.RASCUNHO, TE, TV);
+
+        var erros = errosDe(() -> rascunho.publicar(estrutural(List.of(campo(1, 1, 1))), variavel(),
+                List.of("codigo", "valor"), AGORA));
+
+        assertEquals(List.of(new ErroValidacao("templates.nomeCampo",
+                "campos diferentes com o mesmo nome: codigo, valor")), erros);
+    }
+
+    @Test
+    @DisplayName("ambiguidade mais falta de indexador 1 são dois erros, na mesma resposta")
+    void ambiguidadeEIndexadorJuntos() {
+        var rascunho = modelo(SituacaoModelo.RASCUNHO, TE, TV);
+
+        var erros = errosDe(() -> rascunho.publicar(estrutural(List.of(campo(1, 1, 2))), variavel(),
+                List.of("codigo"), AGORA));
+
+        assertEquals(List.of("templateEstrutural.posicaoIndexador", "templates.nomeCampo"),
+                erros.stream().map(ErroValidacao::parametro).toList());
     }
 }

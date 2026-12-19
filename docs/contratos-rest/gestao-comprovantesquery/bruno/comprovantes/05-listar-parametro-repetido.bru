@@ -1,0 +1,27 @@
+meta {
+  name: Listar com indexador1 repetido (400)
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/comprovantes?indexador1=019ac9a0-7b1e-7c3d-8e4f-0000000000a1&indexador1=019ac9a0-7b1e-7c3d-8e4f-0000000000a2
+  body: none
+  auth: none
+}
+
+tests {
+  test("400 com errors apontando indexador1 como repetido", function () {
+    expect(res.status).to.equal(400);
+    expect(res.headers["content-type"]).to.contain("application/problem+json");
+    expect(res.body.errors).to.be.an("array");
+    const repetidos = res.body.errors.filter(e => e.parametro === "indexador1");
+    expect(repetidos).to.have.lengthOf(1);
+    expect(repetidos[0].mensagem).to.contain("não pode ser repetido");
+  });
+}
+
+docs {
+  Parâmetro informado mais de uma vez responde 400 em vez de juntar os valores com vírgula (o que antes
+  devolvia 200 vazio, lido como "não existe"). Um erro por parâmetro repetido, em errors[].
+}

@@ -44,6 +44,10 @@ COMMENT ON TABLE catalogo.modelo IS
 COMMENT ON COLUMN catalogo.modelo.id_modelo IS
   'Código do modelo (1-10 caracteres: A-Z, 0-9, _).';
 
+-- Texto histórico: a expressão "comprovantes do NoSQL" foi superada pela v1.0.10
+-- (change emissao-consulta-comprovantes, design D1): os comprovantes agora vivem no schema
+-- comprovantes do próprio PostgreSQL. A v1.0.10 reaplica o COMMENT ON COLUMN com o texto atual;
+-- o trecho abaixo permanece apenas como registro do que a migration original dizia.
 COMMENT ON COLUMN catalogo.modelo.versao IS
   'Versão de negócio (1-999). A chave (id_modelo, versao) é a referência gravada nos comprovantes do NoSQL e nunca muda depois de publicada.';
 

@@ -3,7 +3,9 @@ package br.com.srportto.gestaocomprovantescommand.infrastructure.web;
 import br.com.srportto.gestaocomprovantescommand.domain.exception.CampoJaExisteException;
 import br.com.srportto.gestaocomprovantescommand.domain.exception.ChaveIdempotenciaEmUsoException;
 import br.com.srportto.gestaocomprovantescommand.domain.exception.ConflitoNoBancoException;
+import br.com.srportto.gestaocomprovantescommand.domain.exception.ModeloAmbiguoException;
 import br.com.srportto.gestaocomprovantescommand.domain.exception.ModeloJaExisteException;
+import br.com.srportto.gestaocomprovantescommand.domain.exception.ModeloNaoAtivoException;
 import br.com.srportto.gestaocomprovantescommand.domain.exception.ChaveIdempotenciaReutilizadaException;
 import br.com.srportto.gestaocomprovantescommand.domain.exception.ConflitoException;
 import br.com.srportto.gestaocomprovantescommand.domain.exception.EntradaInvalidaException;
@@ -111,6 +113,8 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             case ModeloPublicadoException e -> "Modelo publicado é imutável";
             case TemplatePublicadoException e -> "Template publicado é imutável";
             case ChaveIdempotenciaEmUsoException e -> "Requisição em processamento";
+            case ModeloNaoAtivoException e -> "Modelo não disponível para emissão";
+            case ModeloAmbiguoException e -> "Modelo com campos ambíguos";
             case ModeloJaExisteException e -> "Modelo já existe";
             case CampoJaExisteException e -> "Campo já existe";
             case ConflitoNoBancoException e -> "Conflito com o estado atual";
